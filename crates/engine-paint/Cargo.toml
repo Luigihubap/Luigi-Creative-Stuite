@@ -1,0 +1,29 @@
+[package]
+name = "labsgraphics-engine-paint"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The painting commands of the engine (labsgraphics#15710): brushes, erasers, retouching, fills,
+# gradients, red eye, samplers, stamps and the Move tool's picking. Built on labsgraphics-engine-core.
+[dependencies]
+labsgraphics-engine-core = { workspace = true }
+craft-cms = { workspace = true }
+labsgraphics-algo = { workspace = true }
+labsgraphics-color = { workspace = true }
+labsgraphics-compose = { workspace = true }
+labsgraphics-doc = { workspace = true }
+labsgraphics-geom = { workspace = true }
+labsgraphics-io = { workspace = true }
+labsgraphics-paint = { workspace = true }
+labsgraphics-raster = { workspace = true }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Core's allocation failpoints, which the brush and fill tests arm.
+[dev-dependencies]
+labsgraphics-engine-core = { workspace = true, features = ["failpoints"] }

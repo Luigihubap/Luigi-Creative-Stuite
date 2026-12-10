@@ -1,0 +1,45 @@
+[package]
+name = "labsgraphics-engine-vector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The vector-area commands of the engine (labsgraphics#15710): align, layer comps, layer CSS and XMP,
+# notes, path editing, rasterize style, smart-object SVG, traps and the type commands for areas,
+# carets, masks and styles. Built on labsgraphics-engine-core.
+[dependencies]
+labsgraphics-engine-core = { workspace = true }
+craft-cms = { workspace = true }
+craft-xml = { workspace = true }
+labsgraphics-algo = { workspace = true }
+labsgraphics-codecs = { workspace = true }
+labsgraphics-color = { workspace = true }
+labsgraphics-compose = { workspace = true }
+labsgraphics-doc = { workspace = true }
+labsgraphics-format = { workspace = true }
+labsgraphics-geom = { workspace = true }
+labsgraphics-io = { workspace = true }
+labsgraphics-paint = { workspace = true }
+labsgraphics-raster = { workspace = true }
+labsgraphics-text = { workspace = true }
+labsgraphics-vector = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rayon = { workspace = true }
+chrono = { workspace = true }
+base64 = "0.22"
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+flate2 = { workspace = true }
+
+# Core's allocation failpoints, which the notes import and Type Mask tests arm.
+[dev-dependencies]
+labsgraphics-engine-core = { workspace = true, features = ["failpoints"] }
+labsgraphics-io = { workspace = true, features = ["testgen"] }
+labsgraphics-testkit = { workspace = true }
+
+[features]
+# Real-file corpus tests (opt-in; `cargo xtask test-corpus`). Fail when the corpus is missing.
+corpus = []

@@ -1,0 +1,28 @@
+[package]
+name = "labsgraphics-compose"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+labsgraphics-geom = { workspace = true }
+labsgraphics-color = { workspace = true }
+labsgraphics-raster = { workspace = true }
+labsgraphics-doc = { workspace = true }
+labsgraphics-vector = { workspace = true }
+craft-cms = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+criterion = { workspace = true }
+labsgraphics-paint = { workspace = true }
+
+[[bench]]
+name = "compose"
+harness = false

@@ -1,0 +1,18 @@
+[package]
+name = "labsgraphics-doc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+labsgraphics-geom = { workspace = true }
+labsgraphics-color = { workspace = true }
+labsgraphics-raster = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Plain data (the engine holds documents in a `Tracked`): the marker and its derive, without the UI.
+craft-tracked = { workspace = true }
+craft-ui-macros = { workspace = true }

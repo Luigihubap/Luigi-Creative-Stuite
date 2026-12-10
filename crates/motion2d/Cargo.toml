@@ -1,0 +1,50 @@
+[package]
+name = "labsgraphics-motion2d"
+description = "Luigi 2D Motion Engine: exact media time, geometry, colour, keyframes, project model, paths, text and raster operations (derived from EffectCraft, MIT OR Apache-2.0)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "luigi_motion2d"
+
+# The workspace's lint set plus the two clippy allowances EffectCraft's own workspace has for this code
+# (`needless_range_loop`, `type_complexity`): its pixel and path loops are kept as upstream wrote them so
+# they stay comparable with EffectCraft. `[lints] workspace = true` cannot be extended, so the table is
+# repeated here; keep it in step with [workspace.lints] in the root Cargo.toml.
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+needless_range_loop = "allow"
+type_complexity = "allow"
+
+# Isolated on purpose: no workspace crate depends on this one and it depends on none of the workspace's own
+# crates (Standalone in xtask/src/layers.rs). It touches neither the Graphics, Luigi Art, 3D Motion nor
+# `.lmotion` code. External dependencies are the ones EffectCraft's time, geom, color, keyframe, project,
+# path, text and raster crates used, at versions already in this workspace's Cargo.lock.
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+log = { workspace = true }
+rayon = { workspace = true }
+tempfile = "3.27"
+kurbo = { version = "0.13", features = ["serde"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+# Same crates.io 0.5 requirement as EffectCraft; resolved to craft-libs' linesweeper by the workspace's [patch.crates-io].
+linesweeper = "0.5"
+skrifa = { version = "0.44", default-features = false, features = ["std"] }
+harfrust = { version = "0.12", default-features = false, features = ["std"] }
+unicode-bidi = "0.3.18"
+unicode-linebreak = "0.1.5"
+craft-ecproj-format = { workspace = true }
+craft-exr = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }

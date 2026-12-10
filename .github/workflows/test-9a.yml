@@ -1,0 +1,34 @@
+name: Test Motion 9A renderer (Windows)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Remember downloads between runs
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run the 9A tests and save the proof images
+        shell: pwsh
+        env:
+          LMOTION_SPIKE_OUT: ${{ github.workspace }}\spike_out
+        run: cargo test -p labsgraphics-ui-egui --lib scene3d::render -- --nocapture
+
+      - name: Timing at 1080p and 4K (does not fail the run)
+        shell: pwsh
+        continue-on-error: true
+        run: cargo test -p labsgraphics-ui-egui --lib scene3d::render -- --ignored --nocapture
+
+      - name: Save the proof images
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Motion-9A-proof-images
+          path: spike_out/*.png
+          if-no-files-found: warn

@@ -1,0 +1,54 @@
+Luigi 2D Motion Engine foundation (crate labsgraphics-motion2d)
+
+This crate contains source code derived from EffectCraft
+(https://github.com/storytold/effectcraft), version 0.26.0:
+
+  EffectCraft
+  Copyright (c) 2026 ArtCraft Team and the EffectCraft contributors.
+  Licensed under the MIT License or the Apache License, Version 2.0, at your option.
+
+Derived files and their EffectCraft origin:
+
+  src/time.rs                -> crates/time/src/lib.rs          (effectcraft-time)
+  src/geom.rs                -> crates/geom/src/lib.rs          (effectcraft-geom)
+  src/color/mod.rs           -> crates/color/src/lib.rs         (effectcraft-color)
+  src/color/{icc,space,blend}.rs -> crates/color/src/{icc,space,blend}.rs
+  src/keyframe/mod.rs        -> crates/keyframe/src/lib.rs      (effectcraft-keyframe)
+  src/keyframe/{value,text_doc,tests}.rs -> crates/keyframe/src/{value,text_doc,tests}.rs
+  tests/it/relative_min_cancellation.rs -> crates/time/tests/it/relative_min_cancellation.rs
+  tests/it/feather_remove.rs -> crates/keyframe/tests/it/feather_remove.rs
+
+Changes made (Apache-2.0 section 4(b)): each file was moved into this crate as a module, its
+intra-workspace `effectcraft_*` paths were rewritten to `crate::{time,geom,color,keyframe}`, and a
+provenance header was added. No algorithm or behaviour was changed. The EffectCraft UI, engine,
+project, render and every other EffectCraft crate are NOT part of this crate.
+
+The upstream licence texts are kept verbatim in LICENSE-MIT-EFFECTCRAFT and
+LICENSE-APACHE-EFFECTCRAFT. The EffectCraft/ArtCraft names and logos are trademarks of the
+ArtCraft Team and are not licensed; none is included here. Stage 1A included no fonts, icons or other
+assets from EffectCraft (Stage 1B adds the fonts listed below).
+
+Stage 1B additions (same upstream EffectCraft 0.26.0, same licences and the same kind of changes):
+
+  src/raster/*.rs            -> crates/raster/src/*.rs          (effectcraft-raster; lib.rs became mod.rs)
+  src/path/**/*.rs           -> crates/path/src/**/*.rs         (effectcraft-path)
+  src/text/**/*.rs           -> crates/text/src/**/*.rs         (effectcraft-text)
+  src/project/**/*.rs        -> crates/project/src/**/*.rs      (effectcraft-project)
+  tests/it/{script_fallback,system_font_menu,vertical_punctuation}.rs
+                             -> crates/text/tests/it/*.rs
+
+Changes: as in Stage 1A, plus: `crate::` paths in each moved crate now point at its module
+(`crate::text::...`), the `effectcraft_project` re-export of keyframe is `pub use crate::keyframe`, and
+the text module's `include_bytes!` font paths were adjusted to where the files live in this repository.
+The `.ecproj` file envelope (craft-ecproj-format) and the OpenEXR channel helpers (craft-exr) are used from
+storytold/craft-libs at the same revision as every other craft-libs dependency of this workspace.
+
+Fonts embedded by the text module (SIL Open Font License 1.1, unmodified, from EffectCraft's assets/fonts):
+  Inter Regular, Medium, SemiBold and JetBrains Mono Regular: the identical files already in the repository's
+    assets/fonts/ (licences OFL-Inter.txt, OFL-JetBrainsMono.txt there);
+  Inter Bold, Inter Italic and Noto Serif Regular: added in crates/motion2d/assets/fonts/ with their
+    OFL texts (OFL-Inter.txt, OFL-NotoSerif.txt) and EffectCraft's `.attribution` records.
+No other EffectCraft font, icon or asset is included; the EffectCraft UI is not included.
+
+Lint settings: Cargo.toml carries EffectCraft's own two clippy allowances for this code
+(needless_range_loop, type_complexity) in addition to the workspace's lint set.

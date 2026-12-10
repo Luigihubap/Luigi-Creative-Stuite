@@ -1,0 +1,13 @@
+[package]
+name = "labsgraphics-oil-round-proof"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+labsgraphics-algo = { workspace = true }
+rayon = { workspace = true }

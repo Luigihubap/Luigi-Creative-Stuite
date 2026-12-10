@@ -1,0 +1,49 @@
+[package]
+name = "labsgraphics-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Not `src/lib.rs`: the engine's sources moved to crates/engine-core/src, and with the old path gone
+# git carries open branches' edits of `src/lib.rs` to `crates/engine-core/src/lib.rs` (labsgraphics#15710).
+[lib]
+path = "src/facade.rs"
+
+[features]
+# Real-file corpus tests (opt-in; `cargo xtask test-corpus`). Fail when the corpus is missing.
+corpus = ["labsgraphics-engine-vector/corpus"]
+
+# The engine's code and dependencies live in the engine crates; this crate re-exports them.
+[dependencies]
+labsgraphics-engine-core = { workspace = true }
+labsgraphics-engine-paint = { workspace = true }
+labsgraphics-engine-vector = { workspace = true }
+
+# What tests/ and examples/ use.
+[dev-dependencies]
+craft-affinity = { workspace = true, features = ["synth"] }
+craft-cms = { workspace = true }
+craft-develop-model = { workspace = true }
+craft-psd = { workspace = true }
+flate2 = { workspace = true }
+labsgraphics-algo = { workspace = true }
+labsgraphics-codecs = { workspace = true }
+labsgraphics-color = { workspace = true }
+labsgraphics-compose = { workspace = true }
+labsgraphics-doc = { workspace = true }
+labsgraphics-format = { workspace = true }
+labsgraphics-geom = { workspace = true }
+labsgraphics-io = { workspace = true, features = ["testgen"] }
+labsgraphics-paint = { workspace = true }
+labsgraphics-raster = { workspace = true }
+labsgraphics-testkit = { workspace = true }
+labsgraphics-text = { workspace = true }
+labsgraphics-vector = { workspace = true }
+serde_json = { workspace = true }
+rayon = { workspace = true }
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+exr = { version = "1.73", default-features = false }
+tempfile = "3"
