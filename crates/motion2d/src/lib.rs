@@ -1,6 +1,6 @@
 //! Luigi 2D Motion Engine (Stages 1A and 1B).
 //!
-//! An isolated crate holding the 2D motion engine's base layers, derived from EffectCraft
+//! A standalone crate (no workspace dependencies; used by the UI's 2D Motion screen since Stage 3A) holding the 2D motion engine's base layers, derived from EffectCraft
 //! (MIT OR Apache-2.0; see `NOTICE`):
 //!
 //! * [`time`]: exact integer media time ([`time::Tick`], frame rates, timecode).

@@ -41,6 +41,7 @@ labsgraphics-engine = { path = "crates/engine" }
 labsgraphics-engine-core = { path = "crates/engine-core" }
 labsgraphics-engine-paint = { path = "crates/engine-paint" }
 labsgraphics-engine-vector = { path = "crates/engine-vector" }
+labsgraphics-motion2d = { path = "crates/motion2d" }
 labsgraphics-ui-egui = { path = "crates/ui-egui" }
 labsgraphics-testkit = { path = "crates/testkit" }
 labsgraphics-tablet = { path = "crates/tablet" }

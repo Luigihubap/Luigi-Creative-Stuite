@@ -11,6 +11,11 @@
 
 use egui::{Align2, Color32, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, vec2};
 
+mod project;
+
+use luigi_motion2d::project::{ItemId, Project};
+
+use self::project::{CompSpec, CompView};
 use super::LabsGraphicsApp;
 
 const FPS_CHOICES: [u32; 5] = [24, 25, 30, 50, 60];
@@ -37,19 +42,6 @@ const THREE_D_COMING_SOON: bool = true;
 pub(crate) enum Mode {
     TwoD,
     ThreeD,
-}
-
-/// A composition made by Create Comp.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Comp {
-    pub name: String,
-    pub width: u32,
-    pub height: u32,
-    pub fps: u32,
-    /// Start and duration in frames.
-    pub start_frames: u32,
-    pub duration_frames: u32,
-    pub background: Color32,
 }
 
 /// The New Composition dialog's fields.
@@ -88,7 +80,7 @@ impl Form {
     }
 
     /// The composition this form describes, or what is wrong with it.
-    fn build(&self) -> Result<Comp, String> {
+    fn build(&self) -> Result<CompSpec, String> {
         let name = self.name.trim();
         if name.is_empty() {
             return Err("Enter a composition name.".to_owned());
@@ -104,7 +96,7 @@ impl Form {
         if duration > MAX_SECONDS * self.fps {
             return Err(format!("Duration can be at most {MAX_SECONDS} seconds."));
         }
-        Ok(Comp { name: name.to_owned(), width: self.width, height: self.height, fps: self.fps, start_frames: start, duration_frames: duration, background: self.background })
+        Ok(CompSpec { name: name.to_owned(), width: self.width, height: self.height, fps: self.fps, start_frames: start, duration_frames: duration, background: [self.background.r(), self.background.g(), self.background.b()] })
     }
 }
 
@@ -127,29 +119,23 @@ pub(crate) fn parse_timecode(text: &str, fps: u32) -> Option<u32> {
     n[0].checked_mul(3600)?.checked_add(n[1] * 60 + n[2])?.checked_mul(fps)?.checked_add(n[3])
 }
 
-/// A frame count as `hh:mm:ss:ff`.
-pub(crate) fn timecode(frames: u32, fps: u32) -> String {
-    let fps = fps.max(1);
-    let (seconds, ff) = (frames / fps, frames % fps);
-    format!("{:02}:{:02}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60, ff)
-}
-
 #[derive(Clone, Debug)]
 struct State {
     mode: Mode,
-    comps: Vec<Comp>,
-    current: Option<usize>,
+    /// The composition shown, an item of the project (`with_project`).
+    current: Option<ItemId>,
     dialog: Option<Form>,
     tool: usize,
     top_tool: usize,
-    created: usize,
+    /// Why the engine refused the last Create Comp, shown in the dialog.
+    error: Option<String>,
     search: String,
     tree_open: [bool; 2],
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { mode: Mode::TwoD, comps: Vec::new(), current: None, dialog: None, tool: 0, top_tool: 0, created: 0, search: String::new(), tree_open: [true, true] }
+        Self { mode: Mode::TwoD, current: None, dialog: None, tool: 0, top_tool: 0, error: None, search: String::new(), tree_open: [true, true] }
     }
 }
 
@@ -166,10 +152,30 @@ pub(crate) fn active(app: &LabsGraphicsApp) -> bool {
     crate::scene3d::active(app) && with_state(app.ctx(), |s| s.mode == Mode::TwoD)
 }
 
-/// The current composition, if one was created.
+fn project_id() -> Id {
+    Id::new("labsgraphics.motion.2d.project")
+}
+
+/// The 2D Motion project: the real `motion2d` project model, empty until Create Comp adds a composition. Kept in the
+/// window's memory for now; saving and opening come with a later stage.
+fn with_project<R>(ctx: &egui::Context, f: impl FnOnce(&mut Project) -> R) -> R {
+    ctx.data_mut(|data| f(data.get_temp_mut_or_insert_with(project_id(), Project::default)))
+}
+
+/// The composition the workspace shows, read from the project.
+fn current_view(ctx: &egui::Context, current: Option<ItemId>) -> Option<CompView> {
+    let id = current?;
+    with_project(ctx, |project| project::read(project, id))
+}
+
+/// The id of the composition the workspace shows, if one was created.
 #[allow(dead_code)]
-pub(crate) fn current_comp(ctx: &egui::Context) -> Option<Comp> {
-    with_state(ctx, |s| s.current.and_then(|i| s.comps.get(i).cloned()))
+pub(crate) fn current_comp(ctx: &egui::Context) -> Option<ItemId> {
+    with_state(ctx, |s| s.current)
+}
+
+fn next_form(ctx: &egui::Context) -> Form {
+    Form::new(with_project(ctx, |project| project::comp_count(project)) + 1)
 }
 
 /// A small 2D | 3D switch over the 3D viewport's corner, so 2D Motion can be reached from 3D Motion.
@@ -191,11 +197,11 @@ fn text(painter: &Painter, at: Pos2, align: Align2, s: &str, size: f32, color: C
 }
 
 fn poly(p: &Painter, pts: Vec<Pos2>, col: Color32) {
-    p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
+    let _ = p.add(Shape::convex_polygon(pts, col, Stroke::NONE));
 }
 
 fn path(p: &Painter, pts: Vec<Pos2>, st: Stroke) {
-    p.add(Shape::line(pts, st));
+    let _ = p.add(Shape::line(pts, st));
 }
 
 /// Simple line icons drawn with the painter, inside `r`.
@@ -204,7 +210,9 @@ fn icon(p: &Painter, name: &str, r: Rect, col: Color32) {
     let u = r.width().min(r.height()) * 0.5 * 0.8;
     let st = Stroke::new(1.4, col);
     let a = |x: f32, y: f32| c + vec2(x * u, y * u);
-    let seg = |p: &Painter, x1: f32, y1: f32, x2: f32, y2: f32| p.line_segment([a(x1, y1), a(x2, y2)], st);
+    let seg = |p: &Painter, x1: f32, y1: f32, x2: f32, y2: f32| {
+        let _ = p.line_segment([a(x1, y1), a(x2, y2)], st);
+    };
     match name {
         "home" => {
             path(p, vec![a(-1.0, 0.0), a(0.0, -0.9), a(1.0, 0.0)], st);
@@ -452,11 +460,12 @@ pub(crate) fn show(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     x = sw.right() + 14.0;
     let nb = Rect::from_min_size(Pos2::new(x, top.top() + 7.0), vec2(142.0, 32.0));
     if pill(ui, nb, "new_comp", "New composition", Color32::from_rgb(14, 14, 14), !open) {
-        st.dialog = Some(Form::new(st.created + 1));
+        st.dialog = Some(next_form(&ctx));
+        st.error = None;
     }
-    let comp = st.current.and_then(|i| st.comps.get(i)).cloned();
+    let comp = current_view(&ctx, st.current);
     if let Some(c) = &comp {
-        text(&p, Pos2::new(nb.right() + 14.0, top.center().y), Align2::LEFT_CENTER, &format!("[Comp: {}]  {}\u{d7}{}  {} fps", c.name, c.width, c.height, c.fps), 12.0, WEAK);
+        text(&p, Pos2::new(nb.right() + 14.0, top.center().y), Align2::LEFT_CENTER, &format!("[Comp: {}]  {}\u{d7}{}  {} fps", c.name, c.width, c.height, c.fps_text()), 12.0, WEAK);
     }
 
     // ---- tool strip
@@ -581,7 +590,9 @@ pub(crate) fn show(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     p.rect_filled(tl, 2.0, PANEL);
     p.rect_stroke(tl, 2.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
     let status = Rect::from_min_max(Pos2::new(tl.left(), tl.bottom() - 20.0), tl.max);
-    let (code, fps, dur, start) = comp.as_ref().map_or(("00:00:00:00".to_owned(), 60_u32, 0_u32, 0_u32), |c| (timecode(c.start_frames, c.fps), c.fps, c.duration_frames, c.start_frames));
+    let (code, fps, dur, start) = comp.as_ref().map_or(("00:00:00:00".to_owned(), 60_u32, 0_u32, 0_u32), |c| {
+        (c.timecode(c.start_frames), c.timecode_base(), u32::try_from(c.duration_frames).unwrap_or(u32::MAX), u32::try_from(c.start_frames).unwrap_or(0))
+    });
     text(&p, tl.left_top() + vec2(10.0, 16.0), Align2::LEFT_CENTER, &code, 12.0, TEXT);
     let split = tl.left() + (tl.width() * 0.37).clamp(300.0, 520.0);
     let mid = Pos2::new((tl.left() + tl.right()) / 2.0 - 80.0, tl.top() + 16.0);
@@ -652,6 +663,7 @@ fn dialog(ctx: &egui::Context) {
     let before = form.clone();
     let mut done: Option<bool> = None;
     let problem = form.build().err();
+    let engine_error = with_state(ctx, |s| s.error.clone());
     let frame = egui::Frame::NONE.fill(Color32::from_rgb(44, 44, 44)).corner_radius(6.0).stroke(Stroke::new(1.0, Color32::from_rgb(70, 70, 70)));
     egui::Window::new("Create New 2D Motion Composition")
         .id(Id::new("labsgraphics.motion.2d.dialog"))
@@ -732,7 +744,7 @@ fn dialog(ctx: &egui::Context) {
             y += 32.0;
             row(&p, y, "Background Color");
             ui.put(Rect::from_min_size(Pos2::new(fx, y), vec2(60.0, 22.0)), |ui: &mut egui::Ui| egui::color_picker::color_edit_button_srgba(ui, &mut form.background, egui::color_picker::Alpha::Opaque));
-            if let Some(msg) = &problem {
+            if let Some(msg) = problem.as_ref().or(engine_error.as_ref()) {
                 text(&p, Pos2::new(rect.left() + 16.0, rect.bottom() - 52.0), Align2::LEFT_CENTER, msg, 11.5, Color32::from_rgb(232, 130, 110));
             }
             p.line_segment([rect.left_bottom() + vec2(0.0, -44.0), rect.right_bottom() + vec2(0.0, -44.0)], Stroke::new(1.0, Color32::from_rgb(70, 70, 70)));
@@ -745,24 +757,37 @@ fn dialog(ctx: &egui::Context) {
                 done = Some(true);
             }
         });
-    with_state(ctx, |s| match done {
-        Some(false) => s.dialog = None,
+    match done {
+        Some(false) => with_state(ctx, |s| {
+            s.dialog = None;
+            s.error = None;
+        }),
         Some(true) => {
-            if let Ok(comp) = form.build() {
-                s.comps.push(comp);
-                s.current = Some(s.comps.len() - 1);
-                s.created += 1;
-                s.dialog = None;
+            if let Ok(spec) = form.build() {
+                // The composition is made by the engine's project; the screen then shows what the project holds.
+                match with_project(ctx, |project| project::create(project, &spec)) {
+                    Ok(id) => with_state(ctx, |s| {
+                        s.current = Some(id);
+                        s.dialog = None;
+                        s.error = None;
+                    }),
+                    Err(message) => with_state(ctx, |s| {
+                        s.dialog = Some(form.clone());
+                        s.error = Some(message);
+                    }),
+                }
             }
         }
         None => {
             if form != before {
-                s.dialog = Some(form.clone());
+                with_state(ctx, |s| {
+                    s.dialog = Some(form.clone());
+                    s.error = None;
+                });
             }
         }
-    });
+    }
 }
-
 
 #[cfg(test)]
 mod tests {
@@ -772,7 +797,6 @@ mod tests {
     fn timecode_round_trips() {
         assert_eq!(parse_timecode("00:00:10:00", 60), Some(600));
         assert_eq!(parse_timecode("00:01:00:30", 60), Some(3630));
-        assert_eq!(timecode(3630, 60), "00:01:00:30");
         assert_eq!(parse_timecode("00:00:00:60", 60), None);
         assert_eq!(parse_timecode("0:0:10", 60), None);
         assert_eq!(parse_timecode("aa:00:00:00", 60), None);
@@ -781,8 +805,9 @@ mod tests {
 
     #[test]
     fn form_defaults_match_the_reference() {
-        let comp = Form::new(1).build().unwrap();
-        assert_eq!((comp.name.as_str(), comp.width, comp.height, comp.fps, comp.start_frames, comp.duration_frames), ("2D_Motion_01", 1920, 1080, 60, 0, 600));
+        let spec = Form::new(1).build().unwrap();
+        assert_eq!((spec.name.as_str(), spec.width, spec.height, spec.fps, spec.start_frames, spec.duration_frames), ("2D_Motion_01", 1920, 1080, 60, 0, 600));
+        assert_eq!(spec.background, [255, 255, 255]);
     }
 
     #[test]
@@ -813,6 +838,11 @@ mod tests {
     #[test]
     fn nothing_is_created_until_create_comp() {
         let state = State::default();
-        assert!(state.comps.is_empty() && state.current.is_none() && state.dialog.is_none() && state.mode == Mode::TwoD);
+        assert!(state.current.is_none() && state.dialog.is_none() && state.mode == Mode::TwoD);
+    }
+
+    #[test]
+    fn the_project_starts_empty() {
+        assert_eq!(project::comp_count(&Project::default()), 0);
     }
 }

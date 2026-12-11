@@ -24,8 +24,8 @@ todo = "warn"
 needless_range_loop = "allow"
 type_complexity = "allow"
 
-# Isolated on purpose: no workspace crate depends on this one and it depends on none of the workspace's own
-# crates (Standalone in xtask/src/layers.rs). It touches neither the Graphics, Luigi Art, 3D Motion nor
+# Standalone on purpose: it depends on none of the workspace's own crates (Standalone in xtask/src/layers.rs).
+# Since Stage 3A only the UI crate's 2D Motion screen (`panels/motion_2d`) depends on it. It touches neither the Graphics, Luigi Art, 3D Motion nor
 # `.lmotion` code. External dependencies are the ones EffectCraft's time, geom, color, keyframe, project,
 # path, text and raster crates used, at versions already in this workspace's Cargo.lock.
 [dependencies]

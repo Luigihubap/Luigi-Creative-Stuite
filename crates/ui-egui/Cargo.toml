@@ -32,6 +32,8 @@ labsgraphics-plugins = { workspace = true }
 labsgraphics-algo = { workspace = true }
 labsgraphics-text = { workspace = true }
 labsgraphics-vector = { workspace = true }
+# The 2D Motion screen's project/composition engine (Stage 3A); standalone (L0), used only by `panels/motion_2d`.
+labsgraphics-motion2d = { workspace = true }
 # Only MAX_BRUSH_SIZE: `ui.set brushSize` validates against the Brush Settings range up front.
 labsgraphics-paint = { workspace = true }
 # Reading files to open them (bounded reads, a clear error for files larger than memory).
