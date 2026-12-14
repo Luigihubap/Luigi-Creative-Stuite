@@ -45,8 +45,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("adobe-assets", Class::Standalone),
     // Pen tablet input (the one isolated `unsafe` helper: AppKit interop on macOS).
     ("tablet", Class::Standalone),
-    // Luigi 2D Motion Engine foundation (time, geom, color, keyframe; derived from EffectCraft). Isolated: no workspace dependencies.
-    ("motion2d", Class::Standalone),
     ("doc", Class::Layer(1)),
     ("ops", Class::Layer(2)),
     ("paint", Class::Layer(2)),
@@ -65,6 +63,9 @@ pub const TABLE: &[(&str, Class)] = &[
     ("engine-paint", Class::Layer(5)),
     ("engine-vector", Class::Layer(5)),
     ("engine", Class::Layer(5)),
+    // Luigi Motion's adapter over the vendored EffectCraft engine (third_party/effectcraft); `ui-egui` uses it on native
+    // targets only, and `NOT_WASM` keeps it out of the wasm set.
+    ("motion-engine", Class::Layer(5)),
     ("ui-egui", Class::Layer(6)),
     ("automation", Class::Layer(6)),
     ("platform", Class::Layer(6)),

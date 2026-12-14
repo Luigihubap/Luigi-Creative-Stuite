@@ -1,41 +1,44 @@
-//! Motion's 2D workspace (Stage 2, UI only): the dark 2D Motion interface after the approved reference screenshots.
+//! Motion's 2D workspace: the dark 2D Motion interface after the approved reference screenshots, connected to the
+//! original EffectCraft engine (`labsgraphics-motion-engine`, native builds only).
 //!
-//! Opening 2D Motion shows the whole workspace with a blank viewer and an empty timeline; no composition exists until the
-//! person makes one. New Composition opens the Create New 2D Motion Composition dialog (Landscape 16:9 or Portrait 9:16,
-//! name, width, height, frame rate, start time, duration, background colour). Cancel closes it; Create Comp adds the
-//! composition and shows it (viewer sized to its aspect, background colour, timeline ruler from its frame rate and duration).
-//!
-//! There is no 2D engine yet: no layers, effects, keyframes or playback exist, so those panels show their empty states
-//! and their controls are disabled. 3D Motion (Stages 9A/9B) is untouched; the 2D | 3D switch changes which one the Motion
-//! workspace shows.
+//! With no composition the viewer offers New Composition. New Composition opens the Create New 2D Motion Composition
+//! dialog (Landscape 16:9 or Portrait 9:16, name, width, height, frame rate, start time, duration, background colour,
+//! black by default); Create Comp makes the composition through EffectCraft's `comp.new` command. The viewer then shows
+//! the frame `Session::render_rgba8` renders, Layers & Assets lists the compositions and the active one's layers, and
+//! the timeline shows its start time, ruler and layer bars. Nothing else is connected yet, so the tools, the effects
+//! and the property panels stay disabled. 3D Motion (Stages 9A/9B) is untouched; the 2D | 3D switch changes which one
+//! the Motion workspace shows. On the web build there is no engine and New Composition is disabled.
 
 use egui::{Align2, Color32, FontId, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, vec2};
 
-mod project;
-
-use luigi_motion2d::project::{ItemId, Project};
-
-use self::project::{CompSpec, CompView};
 use super::LabsGraphicsApp;
+use self::view::{Action, Add, CompView, Kind, Spec};
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "motion_2d/backend_native.rs"]
+mod backend;
+#[cfg(target_arch = "wasm32")]
+#[path = "motion_2d/backend_stub.rs"]
+mod backend;
+mod panels;
+mod timeline;
+mod view;
 
 const FPS_CHOICES: [u32; 5] = [24, 25, 30, 50, 60];
 const MAX_SIDE: u32 = 8192;
 const MIN_SIDE: u32 = 16;
 const MAX_SECONDS: u32 = 3600;
 
-const BG: Color32 = Color32::from_rgb(27, 27, 27);
-const PANEL: Color32 = Color32::from_rgb(36, 36, 36);
-const HEADER: Color32 = Color32::from_rgb(44, 44, 44);
-const FIELD: Color32 = Color32::from_rgb(26, 26, 26);
-const LINE: Color32 = Color32::from_rgb(62, 62, 62);
-const TEXT: Color32 = Color32::from_rgb(214, 214, 214);
-const WEAK: Color32 = Color32::from_rgb(128, 128, 128);
-const ACCENT: Color32 = Color32::from_rgb(30, 150, 205);
-const PASTEBOARD: Color32 = Color32::from_rgb(112, 112, 112);
-
-/// 3D Motion is shown as "Coming Soon" in the 2D screen (the reference). The 3D engine code is untouched; set this to
-/// `false` to make the pill switch to it again.
-const THREE_D_COMING_SOON: bool = true;
+// Flat colours only.
+const BG: Color32 = Color32::from_rgb(23, 25, 29);
+const PANEL: Color32 = Color32::from_rgb(31, 33, 38);
+const HEADER: Color32 = Color32::from_rgb(43, 46, 54);
+const FIELD: Color32 = Color32::from_rgb(19, 20, 24);
+const LINE: Color32 = Color32::from_rgb(56, 60, 70);
+const TEXT: Color32 = Color32::from_rgb(218, 221, 226);
+const WEAK: Color32 = Color32::from_rgb(132, 138, 150);
+const ACCENT: Color32 = Color32::from_rgb(38, 132, 245);
+const VIEWER_BG: Color32 = Color32::from_rgb(27, 29, 34);
 
 /// Which Motion editor the workspace shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,7 +70,7 @@ impl Form {
             fps: 60,
             start: "00:00:00:00".to_owned(),
             duration: "00:00:10:00".to_owned(),
-            background: Color32::from_rgb(255, 255, 255),
+            background: Color32::BLACK,
         }
     }
 
@@ -79,8 +82,8 @@ impl Form {
         self.height = h;
     }
 
-    /// The composition this form describes, or what is wrong with it.
-    fn build(&self) -> Result<CompSpec, String> {
+    /// Whether the form is valid, or what is wrong with it.
+    fn check(&self) -> Result<(), String> {
         let name = self.name.trim();
         if name.is_empty() {
             return Err("Enter a composition name.".to_owned());
@@ -88,7 +91,7 @@ impl Form {
         if !(MIN_SIDE..=MAX_SIDE).contains(&self.width) || !(MIN_SIDE..=MAX_SIDE).contains(&self.height) {
             return Err(format!("Width and height must be {MIN_SIDE} to {MAX_SIDE} px."));
         }
-        let start = parse_timecode(&self.start, self.fps).ok_or("Start time must be hh:mm:ss:ff.")?;
+        parse_timecode(&self.start, self.fps).ok_or("Start time must be hh:mm:ss:ff.")?;
         let duration = parse_timecode(&self.duration, self.fps).ok_or("Duration must be hh:mm:ss:ff.")?;
         if duration == 0 {
             return Err("Duration must be longer than zero.".to_owned());
@@ -96,7 +99,21 @@ impl Form {
         if duration > MAX_SECONDS * self.fps {
             return Err(format!("Duration can be at most {MAX_SECONDS} seconds."));
         }
-        Ok(CompSpec { name: name.to_owned(), width: self.width, height: self.height, fps: self.fps, start_frames: start, duration_frames: duration, background: [self.background.r(), self.background.g(), self.background.b()] })
+        Ok(())
+    }
+
+    /// The composition this form describes, for the engine; `None` while the form is not valid.
+    fn spec(&self) -> Option<Spec> {
+        self.check().ok()?;
+        Some(Spec {
+            name: self.name.trim().to_owned(),
+            width: self.width,
+            height: self.height,
+            fps: self.fps,
+            start: self.start.trim().to_owned(),
+            duration_frames: parse_timecode(&self.duration, self.fps)?,
+            background: [self.background.r(), self.background.g(), self.background.b()],
+        })
     }
 }
 
@@ -122,20 +139,36 @@ pub(crate) fn parse_timecode(text: &str, fps: u32) -> Option<u32> {
 #[derive(Clone, Debug)]
 struct State {
     mode: Mode,
-    /// The composition shown, an item of the project (`with_project`).
-    current: Option<ItemId>,
     dialog: Option<Form>,
     tool: usize,
     top_tool: usize,
-    /// Why the engine refused the last Create Comp, shown in the dialog.
-    error: Option<String>,
     search: String,
-    tree_open: [bool; 2],
+    /// The Layers & Assets list's scroll offset.
+    scroll: f32,
+    /// Why the engine refused Create Comp, shown in the dialog.
+    dialog_error: Option<String>,
+    /// Layers whose transform rows are open in the timeline.
+    open_layers: Vec<u64>,
+    layer_search: String,
+    /// Timeline zoom (1 shows the whole composition) and the time at its left edge.
+    zoom: f32,
+    scroll_time: f64,
+    timeline_scroll: f32,
+    playing: bool,
+    /// Where playback is, kept apart from the engine's frame-snapped time.
+    play_time: f64,
+    /// Viewer magnification in percent; 0 fits the frame to the viewer.
+    view_zoom: u32,
+    /// Preview resolution divisor: 1 full, 2 half, 4 quarter.
+    resolution: u32,
+    pan: egui::Vec2,
+    /// Counts pointer presses, so each scrub of a value is its own undo step.
+    drag_serial: u64,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { mode: Mode::TwoD, current: None, dialog: None, tool: 0, top_tool: 0, error: None, search: String::new(), tree_open: [true, true] }
+        Self { mode: Mode::TwoD, dialog: None, tool: 0, top_tool: 0, search: String::new(), scroll: 0.0, dialog_error: None, open_layers: Vec::new(), layer_search: String::new(), zoom: 1.0, scroll_time: 0.0, timeline_scroll: 0.0, playing: false, play_time: 0.0, view_zoom: 0, resolution: 1, pan: egui::Vec2::ZERO, drag_serial: 0 }
     }
 }
 
@@ -150,32 +183,6 @@ fn with_state<R>(ctx: &egui::Context, f: impl FnOnce(&mut State) -> R) -> R {
 /// Whether the Motion workspace is current and shows 2D Motion.
 pub(crate) fn active(app: &LabsGraphicsApp) -> bool {
     crate::scene3d::active(app) && with_state(app.ctx(), |s| s.mode == Mode::TwoD)
-}
-
-fn project_id() -> Id {
-    Id::new("labsgraphics.motion.2d.project")
-}
-
-/// The 2D Motion project: the real `motion2d` project model, empty until Create Comp adds a composition. Kept in the
-/// window's memory for now; saving and opening come with a later stage.
-fn with_project<R>(ctx: &egui::Context, f: impl FnOnce(&mut Project) -> R) -> R {
-    ctx.data_mut(|data| f(data.get_temp_mut_or_insert_with(project_id(), Project::default)))
-}
-
-/// The composition the workspace shows, read from the project.
-fn current_view(ctx: &egui::Context, current: Option<ItemId>) -> Option<CompView> {
-    let id = current?;
-    with_project(ctx, |project| project::read(project, id))
-}
-
-/// The id of the composition the workspace shows, if one was created.
-#[allow(dead_code)]
-pub(crate) fn current_comp(ctx: &egui::Context) -> Option<ItemId> {
-    with_state(ctx, |s| s.current)
-}
-
-fn next_form(ctx: &egui::Context) -> Form {
-    Form::new(with_project(ctx, |project| project::comp_count(project)) + 1)
 }
 
 /// A small 2D | 3D switch over the 3D viewport's corner, so 2D Motion can be reached from 3D Motion.
@@ -336,6 +343,14 @@ fn icon(p: &Painter, name: &str, r: Rect, col: Color32) {
         "ease_out" => path(p, vec![a(-0.9, 0.8), a(0.0, -0.7), a(0.9, -0.8)], st),
         "ease_both" => path(p, vec![a(-0.9, 0.8), a(-0.3, 0.6), a(0.3, -0.6), a(0.9, -0.8)], st),
         "ease_hold" => path(p, vec![a(-0.9, 0.8), a(0.0, 0.8), a(0.0, -0.8), a(0.9, -0.8)], st),
+        "dup" => {
+            p.rect_stroke(Rect::from_center_size(a(-0.2, -0.2), vec2(u * 1.1, u * 1.1)), 1.0, st, egui::StrokeKind::Middle);
+            p.rect_stroke(Rect::from_center_size(a(0.3, 0.3), vec2(u * 1.1, u * 1.1)), 1.0, st, egui::StrokeKind::Middle);
+        }
+        "del" => {
+            seg(p, -0.7, -0.7, 0.7, 0.7);
+            seg(p, 0.7, -0.7, -0.7, 0.7);
+        }
         "folder" => {
             p.rect_filled(Rect::from_center_size(a(0.0, 0.1), vec2(u * 1.7, u * 1.2)), 2.0, col);
             p.rect_filled(Rect::from_min_size(a(-0.85, -0.65), vec2(u * 0.8, u * 0.4)), 1.0, col);
@@ -384,26 +399,21 @@ fn pill(ui: &mut egui::Ui, rect: Rect, id: &str, label: &str, fill: Color32, ena
     enabled && response.clicked()
 }
 
-fn panel(ui: &egui::Ui, rect: Rect, title: &str, focused: bool) -> Rect {
-    let p = ui.painter();
-    p.rect_filled(rect, 3.0, PANEL);
-    p.rect_stroke(rect, 3.0, Stroke::new(1.0, if focused { ACCENT } else { LINE }), egui::StrokeKind::Inside);
-    text(p, rect.left_top() + vec2(10.0, 17.0), Align2::LEFT_CENTER, title, 15.0, TEXT);
-    icon(p, "menu", Rect::from_center_size(rect.right_top() + vec2(-14.0, 17.0), vec2(14.0, 14.0)), WEAK);
-    Rect::from_min_max(rect.min + vec2(0.0, 34.0), rect.max)
-}
-
-fn field(p: &Painter, rect: Rect, label: &str) {
-    text(p, rect.left_center() - vec2(label_w(label), 0.0), Align2::LEFT_CENTER, label, 12.0, WEAK);
-    p.rect_filled(rect, 2.0, FIELD);
-}
-
-fn label_w(label: &str) -> f32 {
-    if label.len() > 1 { 18.0 } else { 16.0 }
+/// The colour of a layer's swatch and timeline bar.
+fn kind_color(kind: Kind) -> Color32 {
+    match kind {
+        Kind::Shape => Color32::from_rgb(234, 160, 178),
+        Kind::Solid => Color32::from_rgb(104, 132, 196),
+        Kind::Text => Color32::from_rgb(132, 128, 232),
+        Kind::Footage => Color32::from_rgb(170, 120, 80),
+        Kind::Comp => Color32::from_rgb(100, 170, 110),
+        Kind::Null => Color32::from_rgb(150, 150, 150),
+        Kind::Other => Color32::from_rgb(120, 120, 120),
+    }
 }
 
 /// The whole 2D Motion workspace in `ui`'s room (the window body).
-pub(crate) fn show(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+pub(crate) fn show(_app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     let ctx = ui.ctx().clone();
     let full = ui.max_rect();
     ui.allocate_rect(full, Sense::hover());
@@ -411,250 +421,281 @@ pub(crate) fn show(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     p.rect_filled(full, 0.0, BG);
     let mut st = with_state(&ctx, |s| s.clone());
     let open = st.dialog.is_some();
+    let mut actions: Vec<Action> = Vec::new();
+    if ctx.input(|i| i.pointer.any_pressed()) {
+        st.drag_serial += 1;
+    }
+    let snap = backend::snapshot();
+    let comp = snap.active.as_ref();
+
+    // Playback moves the engine's playhead; frames come from the background renderer as they finish.
+    if let Some(c) = comp.filter(|_| st.playing) {
+        st.play_time = (st.play_time + f64::from(ctx.input(|i| i.stable_dt).min(0.1))) % c.duration_seconds.max(0.001);
+        actions.push(Action::SetTime((st.play_time * c.fps).floor() / c.fps.max(1.0)));
+        ctx.request_repaint();
+    }
+    if !open && !ctx.egui_wants_keyboard_input() && comp.is_some() {
+        shortcuts(&ctx, comp, &mut st, &mut actions);
+    }
 
     // ---- layout
     let top = Rect::from_min_size(full.min, vec2(full.width(), 46.0));
-    let tools = Rect::from_min_max(top.left_bottom(), Pos2::new(full.left() + 56.0, full.bottom()));
-    let tl = Rect::from_min_max(Pos2::new(tools.right() + 4.0, full.bottom() - 214.0), full.max - vec2(4.0, 2.0));
-    let col_b = Rect::from_min_max(Pos2::new(full.right() - 262.0, top.bottom() + 8.0), Pos2::new(full.right() - 8.0, tl.top() - 8.0));
-    let col_a = Rect::from_min_max(Pos2::new(col_b.left() - 234.0, col_b.top()), Pos2::new(col_b.left() - 10.0, col_b.bottom()));
-    let viewer = Rect::from_min_max(Pos2::new(tools.right() + 18.0, top.bottom() + 16.0), Pos2::new(col_a.left() - 18.0, tl.top() - 14.0));
+    let tools = Rect::from_min_max(top.left_bottom(), Pos2::new(full.left() + 46.0, full.bottom()));
+    let tl_height = (full.height() * 0.36).clamp(220.0, 420.0);
+    let tl = Rect::from_min_max(Pos2::new(tools.right() + 4.0, full.bottom() - tl_height), full.max - vec2(4.0, 2.0));
+    let col_b = Rect::from_min_max(Pos2::new(full.right() - 248.0, top.bottom() + 6.0), Pos2::new(full.right() - 6.0, tl.top() - 6.0));
+    let col_a = Rect::from_min_max(Pos2::new(col_b.left() - 238.0, col_b.top()), Pos2::new(col_b.left() - 8.0, col_b.bottom()));
+    let centre = Rect::from_min_max(Pos2::new(tools.right() + 8.0, top.bottom() + 6.0), Pos2::new(col_a.left() - 8.0, tl.top() - 6.0));
 
-    // ---- top toolbar
+    // ---- top toolbar: brand, the connected tools, 2D | 3D, composition
     p.line_segment([top.left_bottom(), top.right_bottom()], Stroke::new(1.0, LINE));
-    let mut x = top.left() + 18.0;
-    let cell = |x: f32| Rect::from_min_size(Pos2::new(x, top.top() + 9.0), vec2(30.0, 28.0));
-    let _ = icon_button(ui, cell(x), "home", "home", "Home", false, true);
-    x += 36.0;
-    let vbox = Rect::from_min_size(Pos2::new(x, top.top() + 7.0), vec2(36.0, 32.0));
-    p.rect_filled(vbox, 3.0, Color32::from_rgb(20, 20, 20));
-    text(&p, vbox.center(), Align2::CENTER_CENTER, "V", 17.0, TEXT);
-    x += 50.0;
-    let items: [(&str, &str, &str, f32); 6] = [("move", "Select", "Select", 78.0), ("pen", "Pen", "Pen", 64.0), ("textsel", "Text", "Text", 64.0), ("T", "", "Type", 36.0), ("hand", "", "Hand", 36.0), ("zoomin", "", "Zoom In", 36.0)];
-    for (i, (ic, label, tip, w)) in items.iter().enumerate() {
-        let r = Rect::from_min_size(Pos2::new(x, top.top() + 9.0), vec2(*w, 28.0));
-        let hit = Rect::from_min_size(r.min, vec2(26.0, 28.0));
-        let enabled = i < 5;
-        if icon_button(ui, hit, &format!("top{i}"), ic, tip, st.top_tool == i, enabled) {
-            st.top_tool = i;
+    let brand = Rect::from_min_size(top.min + vec2(8.0, 8.0), vec2(32.0, 30.0));
+    p.rect_filled(brand, 4.0, HEADER);
+    text(&p, brand.center(), Align2::CENTER_CENTER, "LM", 13.0, TEXT);
+    let mut x = brand.right() + 16.0;
+    let ready = comp.is_some() && !open;
+    for (ic, label, tip, w) in [("move", "Select", "Select and move layers", 70.0), ("T", "Text", "Add a text layer", 58.0), ("rect", "Shape", "Add a shape layer", 70.0), ("fill", "Solid", "Add a solid layer", 62.0), ("hand", "", "Pan the viewer", 30.0), ("zoomout", "", "Zoom the viewer out", 30.0), ("zoomin", "", "Zoom the viewer in", 30.0)] {
+        let r = Rect::from_min_size(Pos2::new(x, top.top() + 9.0), vec2(w, 28.0));
+        let selected = (ic == "move" && st.top_tool == 0) || (ic == "hand" && st.top_tool == 1);
+        if icon_button(ui, r, tip, "", tip, selected, ready) {
+            match ic {
+                "move" => st.top_tool = 0,
+                "hand" => st.top_tool = 1,
+                "T" => actions.push(Action::Add(Add::Text)),
+                "rect" => actions.push(Action::Add(Add::Shape)),
+                "fill" => actions.push(Action::Add(Add::Solid)),
+                "zoomin" => st.view_zoom = if st.view_zoom == 0 { 100 } else { (st.view_zoom * 2).min(800) },
+                "zoomout" => st.view_zoom = if st.view_zoom == 0 { 25 } else { (st.view_zoom / 2).max(12) },
+                _ => {}
+            }
         }
+        let col = if ready { TEXT } else { WEAK };
+        let at = if label.is_empty() { r.center() } else { r.left_center() + vec2(13.0, 0.0) };
+        icon(&p, ic, Rect::from_center_size(at, vec2(18.0, 18.0)), col);
         if !label.is_empty() {
-            text(&p, Pos2::new(hit.right() + 4.0, r.center().y), Align2::LEFT_CENTER, label, 14.0, TEXT);
+            text(&p, at + vec2(12.0, 0.0), Align2::LEFT_CENTER, label, 12.5, col);
         }
-        x += *w + 4.0;
+        x += w + 4.0;
     }
-    let _ = icon_button(ui, Rect::from_min_size(Pos2::new(x, top.top() + 9.0), vec2(28.0, 28.0)), "zout", "zoomout", "Zoom Out (needs the 2D engine)", false, false);
-    x += 56.0;
-    // 2D Motion (active) | 3D Coming Soon
-    let sw = Rect::from_min_size(Pos2::new(x, top.top() + 7.0), vec2(244.0, 32.0));
-    p.rect_filled(sw, 16.0, Color32::from_rgb(40, 40, 40));
-    let two = Rect::from_min_size(sw.min + vec2(2.0, 2.0), vec2(112.0, 28.0));
+    x += 12.0;
+    let sw = Rect::from_min_size(Pos2::new(x, top.top() + 7.0), vec2(182.0, 32.0));
+    p.rect_filled(sw, 16.0, FIELD);
+    let two = Rect::from_min_size(sw.min + vec2(2.0, 2.0), vec2(104.0, 28.0));
     p.rect_filled(two, 14.0, ACCENT);
-    text(&p, two.center(), Align2::CENTER_CENTER, "2D Motion", 14.0, Color32::WHITE);
-    let three = Rect::from_min_size(sw.min + vec2(118.0, 2.0), vec2(124.0, 28.0));
-    let r3 = ui.interact(three, ui.auto_id_with("m2d.three"), if THREE_D_COMING_SOON { Sense::hover() } else { Sense::click() });
-    text(&p, three.center(), Align2::CENTER_CENTER, "3D \u{2022} Coming Soon", 13.0, if THREE_D_COMING_SOON { WEAK } else { TEXT });
-    if !THREE_D_COMING_SOON && r3.clicked() {
+    text(&p, two.center(), Align2::CENTER_CENTER, "2D Motion", 13.0, Color32::WHITE);
+    let three = Rect::from_min_size(sw.min + vec2(108.0, 2.0), vec2(72.0, 28.0));
+    if pill(ui, three, "three", "3D", FIELD, !open) {
         st.mode = Mode::ThreeD;
+        st.playing = false;
     }
     x = sw.right() + 14.0;
-    let nb = Rect::from_min_size(Pos2::new(x, top.top() + 7.0), vec2(142.0, 32.0));
-    if pill(ui, nb, "new_comp", "New composition", Color32::from_rgb(14, 14, 14), !open) {
-        st.dialog = Some(next_form(&ctx));
-        st.error = None;
+    let nb = Rect::from_min_size(Pos2::new(x, top.top() + 7.0), vec2(134.0, 32.0));
+    if pill(ui, nb, "new_comp", "New composition", HEADER, !open && backend::available()) {
+        st.dialog = Some(Form::new(snap.comps.len() + 1));
+        with_state(&ctx, |s| s.dialog_error = None);
     }
-    let comp = current_view(&ctx, st.current);
-    if let Some(c) = &comp {
-        text(&p, Pos2::new(nb.right() + 14.0, top.center().y), Align2::LEFT_CENTER, &format!("[Comp: {}]  {}\u{d7}{}  {} fps", c.name, c.width, c.height, c.fps_text()), 12.0, WEAK);
+    x = nb.right() + 8.0;
+    for (label, action) in [("Undo", Action::Undo), ("Redo", Action::Redo)] {
+        let r = Rect::from_min_size(Pos2::new(x, top.top() + 9.0), vec2(48.0, 28.0));
+        if pill(ui, r, label, label, HEADER, ready) {
+            actions.push(action);
+        }
+        x += 52.0;
+    }
+    if let Some(c) = comp {
+        let info = format!("{}  {}\u{d7}{}  {}", c.name, c.width, c.height, c.fps_text());
+        text(&p.with_clip_rect(top), Pos2::new(x + 8.0, top.center().y), Align2::LEFT_CENTER, &info, 11.5, WEAK);
     }
 
-    // ---- tool strip
+    // ---- tool strip (the tools the 2D engine screen cannot use yet stay disabled)
     let names = ["move", "marquee", "lasso", "wand", "crop", "dropper", "slice", "brush", "stamp", "eraser", "fill", "drop", "bucket", "pentip", "T", "rect", "hand", "zoom"];
-    let tips = ["Move", "Marquee", "Lasso", "Magic Wand", "Crop", "Eyedropper", "Slice", "Brush", "Stamp", "Eraser", "Gradient", "Blur", "Fill", "Pen", "Type", "Shape", "Hand", "Zoom"];
-    let room = ((tools.height() - 110.0) / 18.0).clamp(18.0, 27.0);
+    let tips = ["Select", "Marquee", "Lasso", "Magic Wand", "Crop", "Eyedropper", "Slice", "Brush", "Stamp", "Eraser", "Solid", "Blur", "Fill", "Pen", "Text", "Shape", "Hand", "Fit to viewer"];
+    let room = ((tools.height() - 16.0) / names.len() as f32).clamp(17.0, 30.0);
     for (i, name) in names.iter().enumerate() {
-        let r = Rect::from_min_size(tools.min + vec2(14.0, 12.0 + i as f32 * room), vec2(28.0, room.min(26.0)));
-        if icon_button(ui, r, &format!("tool{i}"), name, tips[i], st.tool == i, true) {
-            st.tool = i;
-        }
-    }
-    let sw0 = Pos2::new(tools.left() + 18.0, tools.bottom() - 74.0);
-    p.rect_stroke(Rect::from_min_size(sw0 + vec2(10.0, 10.0), vec2(18.0, 18.0)), 1.0, Stroke::new(1.0, TEXT), egui::StrokeKind::Middle);
-    p.rect_filled(Rect::from_min_size(sw0, vec2(18.0, 18.0)), 1.0, Color32::from_rgb(20, 20, 20));
-    p.rect_stroke(Rect::from_min_size(sw0, vec2(18.0, 18.0)), 1.0, Stroke::new(1.0, TEXT), egui::StrokeKind::Middle);
-    icon(&p, "mask", Rect::from_center_size(Pos2::new(tools.center().x, tools.bottom() - 22.0), vec2(22.0, 22.0)), WEAK);
-
-    // ---- viewer: a blank pasteboard until a composition exists
-    p.rect_filled(viewer, 0.0, PASTEBOARD);
-    if let Some(c) = &comp {
-        let area = viewer.shrink(22.0);
-        let aspect = c.width as f32 / c.height as f32;
-        let size = if area.width() / area.height() > aspect { vec2(area.height() * aspect, area.height()) } else { vec2(area.width(), area.width() / aspect) };
-        let r = Rect::from_center_size(area.center(), size);
-        p.rect_filled(r, 0.0, c.background);
-    }
-
-    // ---- right column A: Effects & Presets, Properties
-    let ha = (col_a.height() * 0.54).round();
-    let eff = Rect::from_min_size(col_a.min, vec2(col_a.width(), ha));
-    let props = Rect::from_min_max(Pos2::new(col_a.left(), eff.bottom() + 10.0), col_a.max);
-    let body = panel(ui, eff, "Effects & Presets", true);
-    let sb = Rect::from_min_size(body.min + vec2(8.0, 2.0), vec2(body.width() - 24.0, 22.0));
-    p.rect_filled(sb, 2.0, FIELD);
-    icon(&p, "search", Rect::from_center_size(sb.left_center() + vec2(12.0, 0.0), vec2(14.0, 14.0)), WEAK);
-    let edit = Rect::from_min_max(sb.min + vec2(24.0, 0.0), sb.max);
-    ui.put(edit, egui::TextEdit::singleline(&mut st.search).hint_text("Search presets"));
-    let needle = st.search.trim().to_lowercase();
-    let mut row = body.min + vec2(0.0, 36.0);
-    let line = 18.0;
-    let tree: [(&str, usize); 8] = [("Animation Presets", 0), ("Text", 1), ("3D Text", 2), ("Animate In", 2), ("Animate Out", 2), ("Blurs", 2), ("Clears", 2), ("Headlines", 2)];
-    for (i, (name, depth)) in tree.iter().enumerate() {
-        let hide = (i >= 1 && !st.tree_open[0]) || (i >= 2 && !st.tree_open[1]);
-        let leaf = *depth == 2;
-        if hide || (!needle.is_empty() && (!leaf || !name.to_lowercase().contains(&needle))) {
-            continue;
-        }
-        if row.y + line > eff.bottom() - 4.0 {
-            break;
-        }
-        let rr = Rect::from_min_size(Pos2::new(body.left() + 6.0, row.y - line / 2.0), vec2(body.width() - 22.0, line));
-        let ix = body.left() + 14.0 + *depth as f32 * 14.0;
-        if *depth < 2 && needle.is_empty() {
-            let open_now = st.tree_open[*depth];
-            if ui.interact(rr, ui.auto_id_with(("m2d.tree", i)), Sense::click()).clicked() {
-                st.tree_open[*depth] = !open_now;
+        let r = Rect::from_min_size(tools.min + vec2(9.0, 8.0 + i as f32 * room), vec2(28.0, room.min(28.0)));
+        let connected = matches!(*name, "move" | "fill" | "T" | "rect" | "hand" | "zoom");
+        let selected = (*name == "move" && st.top_tool == 0) || (*name == "hand" && st.top_tool == 1);
+        let tip = if connected { tips[i].to_owned() } else { format!("{} (not connected yet)", tips[i]) };
+        if icon_button(ui, r, &format!("tool{i}"), name, &tip, selected, connected && ready) {
+            match *name {
+                "move" => st.top_tool = 0,
+                "hand" => st.top_tool = 1,
+                "T" => actions.push(Action::Add(Add::Text)),
+                "rect" => actions.push(Action::Add(Add::Shape)),
+                "fill" => actions.push(Action::Add(Add::Solid)),
+                _ => {
+                    st.view_zoom = 0;
+                    st.pan = egui::Vec2::ZERO;
+                }
             }
-            icon(&p, if open_now { "tri_down" } else { "tri_right" }, Rect::from_center_size(Pos2::new(ix, row.y), vec2(10.0, 10.0)), TEXT);
-        } else if leaf {
-            icon(&p, "tri_right", Rect::from_center_size(Pos2::new(ix, row.y), vec2(10.0, 10.0)), WEAK);
         }
-        let fx = ix + 14.0;
-        if *depth > 0 {
-            icon(&p, "folder", Rect::from_center_size(Pos2::new(fx, row.y), vec2(14.0, 14.0)), Color32::from_rgb(150, 150, 150));
-        }
-        text(&p, Pos2::new(fx + if *depth > 0 { 12.0 } else { -4.0 }, row.y), Align2::LEFT_CENTER, name, 12.0, if *depth == 0 { TEXT } else { Color32::from_rgb(190, 190, 190) });
-        row.y += line;
     }
-    let body = panel(ui, props, "Properties: None", false);
-    text(&p, body.center(), Align2::CENTER_CENTER, "Select a layer", 12.0, WEAK);
 
-    // ---- right column B: Transform & Keyframes, Layers & Assets
-    let hb = 178.0_f32.min(col_b.height() * 0.5);
-    let tr = Rect::from_min_size(col_b.min, vec2(col_b.width(), hb));
-    let ly = Rect::from_min_max(Pos2::new(col_b.left(), tr.bottom() + 10.0), col_b.max);
-    let body = panel(ui, tr, "Transform & Keyframes", false);
-    let fw = (body.width() - 20.0) / 2.0 - 30.0;
-    let rows: [(&str, &str); 4] = [("X:", "Y:"), ("Z:", "W:"), ("X", "Y"), ("Z", "")];
-    for (i, (l, r)) in rows.iter().enumerate() {
-        let y = body.top() + 6.0 + i as f32 * 25.0;
-        let f1 = Rect::from_min_size(Pos2::new(body.left() + 38.0, y), vec2(fw, 20.0));
-        field(&p, f1, l);
-        let f2 = Rect::from_min_size(Pos2::new(body.left() + 38.0 + fw + 36.0, y), vec2(fw, 20.0));
-        if r.is_empty() {
-            p.rect_filled(f2, 2.0, FIELD);
-            icon(&p, "eye", Rect::from_center_size(f2.left_center() - vec2(14.0, 0.0), vec2(14.0, 14.0)), WEAK);
-        } else {
-            field(&p, f2, r);
+    // ---- viewer: the rendered frame with its control bar, or the 2D / 3D cards
+    p.rect_filled(centre, 3.0, VIEWER_BG);
+    p.rect_stroke(centre, 3.0, Stroke::new(1.0, LINE), egui::StrokeKind::Inside);
+    if let Some(c) = comp {
+        viewer(ui, centre, c, &mut st, &mut actions);
+    } else {
+        let side = ((centre.width() - 70.0) / 2.0).clamp(60.0, 232.0);
+        let card = vec2(side, (side * 1.0).min(centre.height() - 24.0));
+        for (i, (title, hint)) in [("2D Motion", "Create a 2D composition"), ("3D Workspace", "Open 3D Motion")].iter().enumerate() {
+            let enabled = !open && (i == 1 || backend::available());
+            let r = Rect::from_center_size(centre.center() + vec2((i as f32 - 0.5) * (card.x + 30.0), 0.0), card);
+            let response = ui.interact(r, ui.auto_id_with(("m2d.card", i)), if enabled { Sense::click() } else { Sense::hover() });
+            p.rect_filled(r, 10.0, if response.hovered() && enabled { HEADER } else { PANEL });
+            p.rect_stroke(r, 10.0, Stroke::new(1.2, if i == 0 { ACCENT } else { LINE }), egui::StrokeKind::Inside);
+            let ic = r.center() - vec2(0.0, card.y * 0.2);
+            icon(&p, if i == 0 { "rect" } else { "slice" }, Rect::from_center_size(ic, vec2(card.x * 0.32, card.x * 0.32)), if enabled { TEXT } else { WEAK });
+            let label = Rect::from_center_size(r.center() + vec2(0.0, card.y * 0.14), vec2(card.x * 0.6, 30.0));
+            p.rect_filled(label, 15.0, if i == 0 { ACCENT } else { HEADER });
+            text(&p, label.center(), Align2::CENTER_CENTER, title, 13.0, Color32::WHITE);
+            text(&p, label.center() + vec2(0.0, 34.0), Align2::CENTER_CENTER, hint, 11.5, WEAK);
+            if enabled && response.clicked() {
+                if i == 0 {
+                    st.dialog = Some(Form::new(snap.comps.len() + 1));
+                    with_state(&ctx, |s| s.dialog_error = None);
+                } else {
+                    st.mode = Mode::ThreeD;
+                }
+            }
         }
     }
-    let ey = body.top() + 6.0 + 4.0 * 25.0 + 8.0;
-    text(&p, Pos2::new(body.left() + 10.0, ey + 10.0), Align2::LEFT_CENTER, "Ease", 12.0, WEAK);
-    for (i, n) in ["ease_linear", "ease_in", "ease_out", "ease_both", "ease_hold"].iter().enumerate() {
-        icon(&p, n, Rect::from_center_size(Pos2::new(body.left() + 70.0 + i as f32 * 30.0, ey + 10.0), vec2(18.0, 18.0)), WEAK);
-    }
-    text(&p, Pos2::new(body.left() + 10.0, ey + 34.0), Align2::LEFT_CENTER, "Keyframes", 12.0, WEAK);
-    for i in 0..4 {
-        icon(&p, "diamond", Rect::from_center_size(Pos2::new(body.left() + 96.0 + i as f32 * 30.0, ey + 34.0), vec2(14.0, 14.0)), Color32::from_rgb(78, 78, 78));
-    }
-    let body = panel(ui, ly, "Layers & Assets", false);
-    let th = Rect::from_min_size(body.min + vec2(10.0, 4.0), vec2(56.0, 28.0));
-    for cx in 0..14 {
-        for cy in 0..4 {
-            let shade = if (cx + cy) % 2 == 0 { 70 } else { 52 };
-            p.rect_filled(Rect::from_min_size(th.min + vec2(cx as f32 * 4.0, cy as f32 * 7.0), vec2(4.0, 7.0)), 0.0, Color32::from_gray(shade));
-        }
-    }
-    icon(&p, "lock", Rect::from_center_size(th.right_center() + vec2(18.0, 0.0), vec2(16.0, 16.0)), WEAK);
-    icon(&p, "lock", Rect::from_center_size(th.right_center() + vec2(42.0, 0.0), vec2(16.0, 16.0)), WEAK);
-    let rb = body.top() + 44.0;
-    for i in 0..2 {
-        let b = Rect::from_min_size(Pos2::new(body.left() + 10.0 + i as f32 * 32.0, rb), vec2(26.0, 20.0));
-        p.rect_filled(b, 2.0, if i == 0 { Color32::BLACK } else { Color32::from_rgb(54, 54, 54) });
-    }
-    text(&p, Pos2::new(body.left() + 84.0, rb + 10.0), Align2::LEFT_CENTER, "Opacity", 12.0, WEAK);
-    icon(&p, "tri_down", Rect::from_center_size(Pos2::new(body.left() + 138.0, rb + 10.0), vec2(9.0, 9.0)), WEAK);
-    p.circle_stroke(Pos2::new(body.right() - 34.0, rb + 10.0), 5.0, Stroke::new(1.0, WEAK));
-    text(&p, Pos2::new(body.center().x, body.top() + 90.0 + (body.height() - 90.0) / 2.0 - 10.0), Align2::CENTER_CENTER, if comp.is_some() { "No layers" } else { "No composition" }, 12.0, WEAK);
 
-    // ---- timeline
-    p.rect_filled(tl, 2.0, PANEL);
-    p.rect_stroke(tl, 2.0, Stroke::new(1.0, ACCENT), egui::StrokeKind::Inside);
-    let status = Rect::from_min_max(Pos2::new(tl.left(), tl.bottom() - 20.0), tl.max);
-    let (code, fps, dur, start) = comp.as_ref().map_or(("00:00:00:00".to_owned(), 60_u32, 0_u32, 0_u32), |c| {
-        (c.timecode(c.start_frames), c.timecode_base(), u32::try_from(c.duration_frames).unwrap_or(u32::MAX), u32::try_from(c.start_frames).unwrap_or(0))
-    });
-    text(&p, tl.left_top() + vec2(10.0, 16.0), Align2::LEFT_CENTER, &code, 12.0, TEXT);
-    let split = tl.left() + (tl.width() * 0.37).clamp(300.0, 520.0);
-    let mid = Pos2::new((tl.left() + tl.right()) / 2.0 - 80.0, tl.top() + 16.0);
-    for (i, n) in ["first", "prev"].iter().enumerate() {
-        icon(&p, n, Rect::from_center_size(mid + vec2(i as f32 * 22.0, 0.0), vec2(14.0, 14.0)), WEAK);
-    }
-    text(&p, mid + vec2(58.0, 0.0), Align2::CENTER_CENTER, "Play", 13.0, WEAK);
-    for (i, n) in ["next", "last"].iter().enumerate() {
-        icon(&p, n, Rect::from_center_size(mid + vec2(94.0 + i as f32 * 22.0, 0.0), vec2(14.0, 14.0)), WEAK);
-    }
-    let tab = Rect::from_min_size(Pos2::new(split + 14.0, tl.top() + 4.0), vec2(110.0, 24.0));
-    p.rect_filled(tab, 3.0, HEADER);
-    text(&p, tab.center(), Align2::CENTER_CENTER, "Graph Editor", 12.0, WEAK);
-    text(&p, tl.left_top() + vec2(10.0, 40.0), Align2::LEFT_CENTER, &code, 12.0, ACCENT);
-    let sb = Rect::from_min_size(tl.left_top() + vec2(88.0, 31.0), vec2(split - tl.left() - 150.0, 18.0));
-    p.rect_filled(sb, 2.0, FIELD);
-    icon(&p, "search", Rect::from_center_size(sb.left_center() + vec2(10.0, 0.0), vec2(12.0, 12.0)), WEAK);
-    text(&p, sb.left_center() + vec2(22.0, 0.0), Align2::LEFT_CENTER, "Search", 11.0, WEAK);
-    let head = tl.top() + 56.0;
-    p.rect_filled(Rect::from_min_max(Pos2::new(tl.left() + 4.0, head), Pos2::new(split, head + 16.0)), 0.0, HEADER);
-    for (label, dx) in [("Layer Name", 28.0), ("Mode", 190.0), ("Track Matte", 262.0), ("Parent & Link", 350.0)] {
-        if tl.left() + dx + 30.0 < split {
-            text(&p, Pos2::new(tl.left() + dx, head + 8.0), Align2::LEFT_CENTER, label, 10.0, WEAK);
-        }
-    }
-    p.line_segment([Pos2::new(split, tl.top() + 30.0), Pos2::new(split, status.top())], Stroke::new(1.0, LINE));
-    // right side: ruler and tracks (empty), the playhead only once there is a composition
-    let tracks = Rect::from_min_max(Pos2::new(split + 8.0, tl.top() + 32.0), Pos2::new(tl.right() - 14.0, status.top() - 2.0));
-    p.rect_filled(Rect::from_min_size(tracks.min + vec2(0.0, 22.0), vec2(tracks.width(), 7.0)), 3.0, Color32::from_rgb(58, 58, 58));
-    if dur > 0 && tracks.width() > 80.0 {
-        let per = (tracks.width() - 10.0) / dur as f32;
-        let step = [1_u32, 5, 10, 15, 30, 60, 120, 300, 600, 1200, 3600].into_iter().find(|s| *s as f32 * per >= 56.0).unwrap_or(7200);
-        let mut f = 0_u32;
-        while f <= dur {
-            let tx = tracks.left() + 4.0 + f as f32 * per;
-            p.line_segment([Pos2::new(tx, tracks.top() + 12.0), Pos2::new(tx, tracks.top() + 20.0)], Stroke::new(1.0, WEAK));
-            let label = if f < fps { format!("{f:02}F") } else { format!("{:02}.{:02}F", f / fps, f % fps) };
-            text(&p, Pos2::new(tx + 3.0, tracks.top() + 8.0), Align2::LEFT_CENTER, &label, 10.0, WEAK);
-            f = match f.checked_add(step) { Some(n) => n, None => break };
-        }
-        let _ = start;
-        let px = tracks.left() + 4.0;
-        p.line_segment([Pos2::new(px, tracks.top()), Pos2::new(px, tracks.bottom())], Stroke::new(1.0, ACCENT));
-        poly(&p, vec![Pos2::new(px - 5.0, tracks.top()), Pos2::new(px + 5.0, tracks.top()), Pos2::new(px, tracks.top() + 8.0)], ACCENT);
-    }
-    // status line
-    p.line_segment([status.left_top(), status.right_top()], Stroke::new(1.0, LINE));
-    text(&p, status.left_center() + vec2(70.0, 0.0), Align2::LEFT_CENTER, "Frame Render Time: \u{2014}", 10.0, WEAK);
-    let zx = tl.right() - 120.0;
-    p.line_segment([Pos2::new(zx, status.center().y), Pos2::new(zx + 90.0, status.center().y)], Stroke::new(1.0, WEAK));
-    p.circle_filled(Pos2::new(zx + 30.0, status.center().y), 4.0, WEAK);
+    panels::show(ui, col_a, col_b, &snap, &mut st, &mut actions);
 
-    with_state(&ctx, |s| {
-        s.mode = st.mode;
-        s.tool = st.tool;
-        s.top_tool = st.top_tool;
-        s.search = st.search.clone();
-        s.tree_open = st.tree_open;
-        s.dialog = st.dialog.clone();
-    });
-    let _ = app;
+    let render_text = match backend::status().render_ms {
+        Some(ms) => format!("Frame Render Time: {ms:.0}ms"),
+        None => "Frame Render Time: \u{2014}".to_owned(),
+    };
+    timeline::show(ui, tl, comp, &mut st, &render_text, &mut actions);
+    if let Some(err) = backend::status().error {
+        text(&p, Pos2::new(centre.left() + 10.0, centre.top() + 12.0), Align2::LEFT_CENTER, &err, 11.5, Color32::from_rgb(232, 130, 110));
+    }
+
+    if !actions.is_empty() && !open {
+        // A newly added layer opens in the timeline.
+        let adding = actions.iter().any(|a| matches!(a, Action::Add(_)));
+        for action in &actions {
+            backend::apply(action);
+        }
+        if adding && let Some(c) = backend::snapshot().active {
+            st.open_layers.extend(c.layers.iter().filter(|l| l.selected).map(|l| l.id));
+        }
+        // Only an edit needs another pass; playback asks for its own.
+        ctx.request_repaint();
+    }
+    with_state(&ctx, |s| *s = st);
     dialog(&ctx);
+}
+
+/// Space plays, Page Up/Down and Home/End move the playhead, Delete removes, F9 eases, Ctrl+Z / Ctrl+Shift+Z undo.
+fn shortcuts(ctx: &egui::Context, comp: Option<&CompView>, st: &mut State, actions: &mut Vec<Action>) {
+    let Some(c) = comp else { return };
+    use egui::{Key, Modifiers};
+    let pressed = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
+    let frame = 1.0 / c.fps.max(1.0);
+    if pressed(Modifiers::NONE, Key::Space) {
+        st.playing = !st.playing;
+        st.play_time = c.time_seconds;
+    }
+    for (key, to) in [(Key::PageUp, c.time_seconds - frame), (Key::PageDown, c.time_seconds + frame), (Key::Home, 0.0), (Key::End, c.duration_seconds - frame)] {
+        if pressed(Modifiers::NONE, key) {
+            st.playing = false;
+            actions.push(Action::SetTime(to));
+        }
+    }
+    if pressed(Modifiers::NONE, Key::Delete) {
+        actions.push(Action::Delete);
+    }
+    if pressed(Modifiers::NONE, Key::F9) {
+        actions.push(Action::Ease("both"));
+    }
+    // The longer chord first: Ctrl+Z also matches while Shift is held.
+    if pressed(Modifiers::COMMAND | Modifiers::SHIFT, Key::Z) {
+        actions.push(Action::Redo);
+    } else if pressed(Modifiers::COMMAND, Key::Z) {
+        actions.push(Action::Undo);
+    }
+}
+
+/// The frame of the active composition and the bar under it: magnification, resolution, transport and time.
+fn viewer(ui: &mut egui::Ui, centre: Rect, c: &CompView, st: &mut State, actions: &mut Vec<Action>) {
+    let ctx = ui.ctx().clone();
+    let p = ui.painter().clone();
+    let bar = Rect::from_min_max(Pos2::new(centre.left(), centre.bottom() - 32.0), centre.max);
+    let area = Rect::from_min_max(centre.min + vec2(1.0, 1.0), Pos2::new(centre.right() - 1.0, bar.top()));
+    let avail = area.shrink(18.0);
+    if avail.width() > 8.0 && avail.height() > 8.0 && c.width > 0 && c.height > 0 {
+        let fit = (avail.width() / c.width as f32).min(avail.height() / c.height as f32);
+        let scale = if st.view_zoom == 0 { fit } else { st.view_zoom as f32 / 100.0 / ctx.pixels_per_point() };
+        let size = vec2(c.width as f32 * scale, c.height as f32 * scale);
+        let response = ui.interact(area, ui.auto_id_with("m2d.viewer"), Sense::click_and_drag());
+        if st.top_tool == 1 && response.dragged() {
+            st.pan += response.drag_delta();
+        }
+        if st.view_zoom == 0 {
+            st.pan = egui::Vec2::ZERO;
+        }
+        let frame_rect = Rect::from_center_size(area.center() + st.pan, size);
+        // Rendered at the size it is shown (rounded up, so a small resize does not render again).
+        let shown = size.x.max(size.y) * ctx.pixels_per_point() / st.resolution.max(1) as f32;
+        let max_side = ((shown / 128.0).ceil() * 128.0).clamp(128.0, 2048.0) as u32;
+        let vp = p.with_clip_rect(area);
+        vp.rect_filled(frame_rect, 0.0, Color32::BLACK);
+        if let Some((tex, _)) = backend::frame(&ctx, c.id, max_side) {
+            vp.image(tex, frame_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        }
+    }
+    p.line_segment([bar.left_top(), bar.right_top()], Stroke::new(1.0, LINE));
+    let mut x = bar.left() + 8.0;
+    let combo = |ui: &mut egui::Ui, x: f32, id: &str, value: &mut u32, choices: &[(u32, &str)]| {
+        let selected = choices.iter().find(|c| c.0 == *value).map_or_else(|| format!("{value}%"), |c| c.1.to_owned());
+        ui.scope_builder(egui::UiBuilder::new().max_rect(Rect::from_min_size(Pos2::new(x, bar.top() + 6.0), vec2(76.0, 22.0))), |ui| {
+            egui::ComboBox::from_id_salt(id).width(68.0).selected_text(selected).show_ui(ui, |ui| {
+                for (v, label) in choices {
+                    ui.selectable_value(value, *v, *label);
+                }
+            });
+        });
+    };
+    combo(ui, x, "m2d.viewzoom", &mut st.view_zoom, &[(0, "Fit"), (25, "25%"), (50, "50%"), (100, "100%"), (200, "200%")]);
+    x += 82.0;
+    combo(ui, x, "m2d.resolution", &mut st.resolution, &[(1, "Full"), (2, "Half"), (4, "Quarter")]);
+    x += 90.0;
+    let frame = 1.0 / c.fps.max(1.0);
+    let last = (c.duration_seconds - frame).max(0.0);
+    for (ic, tip, to) in [("first", "First frame", Some(0.0)), ("prev", "Previous frame", Some(c.time_seconds - frame)), ("play", "Play / pause (Space)", None), ("next", "Next frame", Some(c.time_seconds + frame)), ("last", "Last frame", Some(last))] {
+        let r = Rect::from_min_size(Pos2::new(x, bar.top() + 4.0), vec2(24.0, 24.0));
+        let name = match (ic, st.playing) {
+            ("play", true) => "",
+            ("play", false) => "tri_right",
+            _ => ic,
+        };
+        if icon_button(ui, r, ic, name, tip, false, true) {
+            match to {
+                Some(to) => {
+                    st.playing = false;
+                    actions.push(Action::SetTime(to));
+                }
+                None => {
+                    st.playing = !st.playing;
+                    st.play_time = c.time_seconds;
+                }
+            }
+        }
+        if ic == "play" && st.playing {
+            for dx in [-3.0, 3.0] {
+                p.line_segment([r.center() + vec2(dx, -5.0), r.center() + vec2(dx, 5.0)], Stroke::new(2.5, TEXT));
+            }
+        }
+        x += 26.0;
+    }
+    if x + 90.0 < bar.right() {
+        let code = Rect::from_min_size(Pos2::new(x + 8.0, bar.top() + 5.0), vec2(88.0, 22.0));
+        p.rect_filled(code, 3.0, FIELD);
+        text(&p, code.center(), Align2::CENTER_CENTER, &timeline::timecode(c.time_seconds, c.fps), 11.5, TEXT);
+    }
 }
 
 /// The Create New 2D Motion Composition dialog, while it is open.
@@ -662,8 +703,8 @@ fn dialog(ctx: &egui::Context) {
     let Some(mut form) = with_state(ctx, |s| s.dialog.clone()) else { return };
     let before = form.clone();
     let mut done: Option<bool> = None;
-    let problem = form.build().err();
-    let engine_error = with_state(ctx, |s| s.error.clone());
+    let problem = form.check().err();
+    let engine_error = with_state(ctx, |s| s.dialog_error.clone());
     let frame = egui::Frame::NONE.fill(Color32::from_rgb(44, 44, 44)).corner_radius(6.0).stroke(Stroke::new(1.0, Color32::from_rgb(70, 70, 70)));
     egui::Window::new("Create New 2D Motion Composition")
         .id(Id::new("labsgraphics.motion.2d.dialog"))
@@ -744,7 +785,8 @@ fn dialog(ctx: &egui::Context) {
             y += 32.0;
             row(&p, y, "Background Color");
             ui.put(Rect::from_min_size(Pos2::new(fx, y), vec2(60.0, 22.0)), |ui: &mut egui::Ui| egui::color_picker::color_edit_button_srgba(ui, &mut form.background, egui::color_picker::Alpha::Opaque));
-            if let Some(msg) = problem.as_ref().or(engine_error.as_ref()) {
+            let web = (!backend::available()).then(|| "2D Motion's engine is not part of the web build.".to_owned());
+            if let Some(msg) = problem.as_ref().or(engine_error.as_ref()).or(web.as_ref()) {
                 text(&p, Pos2::new(rect.left() + 16.0, rect.bottom() - 52.0), Align2::LEFT_CENTER, msg, 11.5, Color32::from_rgb(232, 130, 110));
             }
             p.line_segment([rect.left_bottom() + vec2(0.0, -44.0), rect.right_bottom() + vec2(0.0, -44.0)], Stroke::new(1.0, Color32::from_rgb(70, 70, 70)));
@@ -753,36 +795,31 @@ fn dialog(ctx: &egui::Context) {
             if pill(ui, cancel, "cancel", "Cancel", Color32::from_rgb(92, 92, 92), true) {
                 done = Some(false);
             }
-            if pill(ui, create, "create", "Create Comp", ACCENT, problem.is_none()) {
+            if pill(ui, create, "create", "Create Comp", ACCENT, problem.is_none() && backend::available()) {
                 done = Some(true);
             }
         });
     match done {
+        Some(true) => match form.spec().ok_or_else(|| "Check the composition settings.".to_owned()).and_then(|spec| backend::create(&spec)) {
+            Ok(()) => with_state(ctx, |s| {
+                s.dialog = None;
+                s.dialog_error = None;
+                s.scroll = 0.0;
+            }),
+            Err(message) => with_state(ctx, |s| {
+                s.dialog = Some(form.clone());
+                s.dialog_error = Some(message);
+            }),
+        },
         Some(false) => with_state(ctx, |s| {
             s.dialog = None;
-            s.error = None;
+            s.dialog_error = None;
         }),
-        Some(true) => {
-            if let Ok(spec) = form.build() {
-                // The composition is made by the engine's project; the screen then shows what the project holds.
-                match with_project(ctx, |project| project::create(project, &spec)) {
-                    Ok(id) => with_state(ctx, |s| {
-                        s.current = Some(id);
-                        s.dialog = None;
-                        s.error = None;
-                    }),
-                    Err(message) => with_state(ctx, |s| {
-                        s.dialog = Some(form.clone());
-                        s.error = Some(message);
-                    }),
-                }
-            }
-        }
         None => {
             if form != before {
                 with_state(ctx, |s| {
                     s.dialog = Some(form.clone());
-                    s.error = None;
+                    s.dialog_error = None;
                 });
             }
         }
@@ -805,9 +842,10 @@ mod tests {
 
     #[test]
     fn form_defaults_match_the_reference() {
-        let spec = Form::new(1).build().unwrap();
-        assert_eq!((spec.name.as_str(), spec.width, spec.height, spec.fps, spec.start_frames, spec.duration_frames), ("2D_Motion_01", 1920, 1080, 60, 0, 600));
-        assert_eq!(spec.background, [255, 255, 255]);
+        let form = Form::new(1);
+        assert!(form.check().is_ok());
+        assert_eq!((form.name.as_str(), form.width, form.height, form.fps, form.start.as_str(), form.duration.as_str()), ("2D_Motion_01", 1920, 1080, 60, "00:00:00:00", "00:00:10:00"));
+        assert_eq!(form.background, Color32::BLACK, "new compositions default to a black background");
     }
 
     #[test]
@@ -823,26 +861,133 @@ mod tests {
     fn bad_forms_are_refused() {
         let mut form = Form::new(1);
         form.name = "  ".to_owned();
-        assert!(form.build().is_err());
+        assert!(form.check().is_err());
         let mut form = Form::new(1);
         form.duration = "00:00:00:00".to_owned();
-        assert!(form.build().is_err());
+        assert!(form.check().is_err());
         let mut form = Form::new(1);
         form.width = 4;
-        assert!(form.build().is_err());
+        assert!(form.check().is_err());
         let mut form = Form::new(1);
         form.duration = "99:00:00:00".to_owned();
-        assert!(form.build().is_err());
+        assert!(form.check().is_err());
     }
 
     #[test]
-    fn nothing_is_created_until_create_comp() {
+    fn the_shell_starts_empty() {
         let state = State::default();
-        assert!(state.current.is_none() && state.dialog.is_none() && state.mode == Mode::TwoD);
+        assert!(state.dialog.is_none() && state.mode == Mode::TwoD);
     }
 
     #[test]
-    fn the_project_starts_empty() {
-        assert_eq!(project::comp_count(&Project::default()), 0);
+    fn a_valid_form_becomes_an_engine_spec() {
+        let mut form = Form::new(3);
+        form.name = "  Promo  ".to_owned();
+        form.fps = 25;
+        form.start = "00:00:01:05".to_owned();
+        form.duration = "00:00:04:00".to_owned();
+        form.background = Color32::from_rgb(10, 20, 30);
+        let spec = form.spec().expect("valid");
+        assert_eq!((spec.name.as_str(), spec.width, spec.height, spec.fps, spec.start.as_str()), ("Promo", 1920, 1080, 25, "00:00:01:05"));
+        assert_eq!((spec.duration_frames, spec.background), (100, [10, 20, 30]));
+        form.duration = "00:00:00:00".to_owned();
+        assert!(form.spec().is_none(), "an invalid form makes no spec");
+    }
+
+    #[test]
+    fn a_composition_shows_its_frame_rate_plainly() {
+        let comp = |fps| CompView { id: 1, name: "C".to_owned(), width: 4, height: 4, fps, start_code: String::new(), duration_code: String::new(), duration_seconds: 1.0, time_seconds: 0.0, layers: Vec::new() };
+        assert_eq!(comp(30.0).fps_text(), "30 fps");
+        assert_eq!(comp(29.97).fps_text(), "29.97 fps");
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    mod engine {
+        use super::*;
+
+        fn spec(name: &str) -> Spec {
+            Spec { name: name.to_owned(), width: 160, height: 90, fps: 30, start: "00:00:00:00".to_owned(), duration_frames: 60, background: [0, 0, 0] }
+        }
+
+        #[test]
+        fn create_comp_makes_a_real_composition_with_the_dialogs_settings() {
+            assert!(backend::snapshot().active.is_none() && backend::snapshot().comps.is_empty());
+            backend::create(&Spec { start: "00:00:01:00".to_owned(), background: [255, 0, 0], ..spec("Promo") }).expect("create");
+            let snap = backend::snapshot();
+            let c = snap.active.expect("active");
+            assert_eq!((c.name.as_str(), c.width, c.height, c.start_code.as_str(), c.duration_code.as_str()), ("Promo", 160, 90, "00:00:01:00", "00:00:02:00"));
+            assert_eq!(c.fps_text(), "30 fps");
+            assert!(c.layers.is_empty(), "a new composition has no layers: the panel shows its empty state");
+            assert_eq!(snap.comps.len(), 1);
+        }
+
+        #[test]
+        fn a_refused_composition_is_an_error_message_and_creates_nothing() {
+            let err = backend::create(&Spec { width: 2, ..spec("Bad") }).expect_err("too small");
+            assert!(err.contains("px"), "{err}");
+            assert!(backend::create(&Spec { name: " ".to_owned(), ..spec("x") }).is_err());
+            assert!(backend::snapshot().comps.is_empty());
+        }
+
+        #[test]
+        fn the_frame_is_the_engines_render_and_is_uploaded_only_when_it_changes() {
+            let ctx = egui::Context::default();
+            backend::create(&Spec { background: [255, 255, 255], ..spec("A") }).expect("create");
+            let id = backend::snapshot().active.expect("active").id;
+            assert!(backend::frame(&ctx, id, 160).is_none(), "the first call starts the render and does not wait for it");
+            let (tex, size) = backend::frame_settled(&ctx, id, 160).expect("frame");
+            assert_eq!(size, [160, 90]);
+            assert_eq!(backend::uploads(), 1);
+            // Asked again with nothing changed: the same texture, no new upload.
+            assert_eq!(backend::frame(&ctx, id, 160).map(|f| f.0), Some(tex));
+            assert_eq!(backend::uploads(), 1);
+            // A different size, or an edit, uploads again.
+            backend::frame_settled(&ctx, id, 80).expect("smaller");
+            assert_eq!(backend::uploads(), 2);
+            backend::engine_mut(|e| e.add_solid("Red", "#ff0000")).expect("engine").expect("solid");
+            backend::frame_settled(&ctx, id, 80).expect("edited");
+            assert_eq!(backend::uploads(), 3);
+            assert_eq!(backend::snapshot().active.expect("active").layers.len(), 1, "the layer shows in Layers & Assets");
+            assert!(backend::status().render_ms.is_some());
+        }
+
+        #[test]
+        fn while_a_new_frame_renders_the_screen_keeps_showing_the_previous_one() {
+            let ctx = egui::Context::default();
+            backend::create(&spec("A")).expect("create");
+            let id = backend::snapshot().active.expect("active").id;
+            let (tex, _) = backend::frame_settled(&ctx, id, 160).expect("frame");
+            assert_eq!(backend::uploads(), 1);
+            // An edit starts a background render. The call returns at once with the picture already on screen.
+            backend::engine_mut(|e| e.add_solid("Red", "#ff0000")).expect("engine").expect("solid");
+            assert_eq!(backend::frame(&ctx, id, 160).map(|f| f.0), Some(tex), "the previous frame, not a blank one");
+            assert_eq!(backend::uploads(), 1, "nothing was uploaded for it");
+            // When the render is done the new picture replaces it.
+            assert!(backend::frame_settled(&ctx, id, 160).is_some());
+            assert_eq!(backend::uploads(), 2);
+        }
+
+        #[test]
+        fn a_render_error_is_reported_without_a_panic_and_not_retried() {
+            let ctx = egui::Context::default();
+            backend::create(&spec("A")).expect("create");
+            assert!(backend::frame(&ctx, 9999, 160).is_none(), "no such composition");
+            assert!(backend::status().error.is_some());
+            assert!(backend::frame(&ctx, 9999, 160).is_none(), "the failed render is not retried every frame");
+        }
+
+        #[test]
+        fn selecting_a_composition_makes_it_active_and_a_bad_id_is_an_error() {
+            backend::create(&spec("A")).expect("a");
+            backend::create(&spec("B")).expect("b");
+            let snap = backend::snapshot();
+            let (a, b) = (snap.comps[0].0, snap.comps[1].0);
+            assert_eq!(snap.active.map(|c| c.id), Some(b));
+            backend::select(a);
+            assert_eq!(backend::snapshot().active.map(|c| c.id), Some(a));
+            backend::select(424_242);
+            assert!(backend::status().error.is_some());
+            assert_eq!(backend::snapshot().active.map(|c| c.id), Some(a), "a refused selection changes nothing");
+        }
     }
 }

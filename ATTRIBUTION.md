@@ -14,8 +14,6 @@ next to them.
 | `epaint_default_fonts::EGUI_ICONS` (build input; deflated into `OUT_DIR/egui_fonts/egui-icons.ttf.deflate`, registered by `crates/ui-egui/src/text/egui_fonts.rs`) | egui-icons, five-glyph subset of emoji-icon-font | John Slegers | [egui fork at 6d518fc](https://github.com/storytold/egui/tree/6d518fc799681571963842f95b55a6b68431b15a/crates/epaint_default_fonts/fonts), [original](https://github.com/jslegers/emoji-icon-font); egui subset, unmodified here | MIT; Copyright (c) 2014 John Slegers; full upstream notice in [NOTICE](NOTICE) |
 | `assets/fonts/Inter-Regular.ttf`, `Inter-Medium.ttf`, `Inter-SemiBold.ttf` | Inter 4.001 (UI font) | The Inter Project Authors (Rasmus Andersson) | <https://github.com/rsms/inter> | SIL OFL 1.1, [`assets/fonts/OFL-Inter.txt`](assets/fonts/OFL-Inter.txt) |
 | `assets/fonts/JetBrainsMono-Regular.ttf` | JetBrains Mono 2.305 (numeric font) | The JetBrains Mono Project Authors | <https://github.com/JetBrains/JetBrainsMono> | SIL OFL 1.1, [`assets/fonts/OFL-JetBrainsMono.txt`](assets/fonts/OFL-JetBrainsMono.txt) |
-| `crates/motion2d/assets/fonts/Inter-Bold.ttf`, `Inter-Italic.ttf` | Inter (text engine faces of the 2D motion module) | The Inter Project Authors (Rasmus Andersson); unmodified files taken from EffectCraft | <https://github.com/rsms/inter> | SIL OFL 1.1, [`crates/motion2d/assets/fonts/OFL-Inter.txt`](crates/motion2d/assets/fonts/OFL-Inter.txt) |
-| `crates/motion2d/assets/fonts/NotoSerif-Regular.ttf` | Noto Serif Regular (serif face of the 2D motion text engine) | The Noto Project Authors; unmodified file taken from EffectCraft | <https://github.com/notofonts/notofonts.github.io> (`fonts/NotoSerif/unhinted/ttf`) | SIL OFL 1.1, [`crates/motion2d/assets/fonts/OFL-NotoSerif.txt`](crates/motion2d/assets/fonts/OFL-NotoSerif.txt) |
 | `assets/icons/{arrow-left-right,circle-dashed,ellipsis,file-plus,folder-plus,grid-2x2,house,link-2,message-square,panel-left,pipette,rectangle-horizontal,rectangle-vertical,redo-2,square-dashed,square-dashed-mouse-pointer,triangle-alert,type,x}.svg` | Lucide icons | Lucide Icons and Contributors | <https://github.com/lucide-icons/lucide> (`icons/<name>.svg`) | ISC, [`assets/icons/LICENSE-lucide.txt`](assets/icons/LICENSE-lucide.txt) |
 | `assets/icons/{link-2,type,x}.svg` | Lucide icons derived from Feather (subset of the row above) | Cole Bemis (Feather), Lucide Contributors | <https://github.com/feathericons/feather> via Lucide | MIT (Feather) and ISC (Lucide), [`assets/icons/LICENSE-lucide.txt`](assets/icons/LICENSE-lucide.txt) |
 | `assets/icons/vector-shape.svg` | Vector path shape-layer glyph with four anchor points | @superplay2021 | Original work for PhotoCraft | MIT OR Apache-2.0 |
@@ -143,3 +141,9 @@ Mac Nightly metadata tests (`packaging/macos/nightly_plist_tests.py`) generate p
 Windows nightly signing-policy tests generate dummy environment values, signature-status objects and owned sentinel bytes. They never contain signing material or invoke a compiler, signing tool or network; @skylartaylor.
 
 > **Note:** Labs Graphics is a modified version of PhotoCraft (originally by its contributors, MIT OR Apache-2.0). The original licence and attribution files are kept unchanged.
+
+## EffectCraft engine
+
+`third_party/effectcraft/` is the original EffectCraft engine (MIT OR Apache-2.0), vendored unchanged apart from its
+root workspace member list. Its own `ATTRIBUTION.md`, `NOTICE` and `assets/fonts/*.attribution` files list the
+third-party material it embeds (Inter, JetBrains Mono, Noto Serif, Noto Sans Symbols 2: SIL OFL 1.1).

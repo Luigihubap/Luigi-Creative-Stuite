@@ -245,12 +245,8 @@ Original src/avx2/fdct.rs opening notice
  * Copyright (C) 1999-2006, MIYASAKA Masaru.
  */
 
-Luigi 2D Motion Engine foundation (crates/motion2d)
----------------------------------------------------
-crates/motion2d contains source derived from EffectCraft (https://github.com/storytold/effectcraft 0.26.0),
-Copyright (c) 2026 ArtCraft Team and the EffectCraft contributors, MIT OR Apache-2.0: the time, geom, color,
-keyframe, raster, path, text and project crates, moved in as modules (Stages 1A and 1B). The upstream licence texts are crates/motion2d/LICENSE-MIT-EFFECTCRAFT
-and crates/motion2d/LICENSE-APACHE-EFFECTCRAFT; the per-file origin and the changes made are in
-crates/motion2d/NOTICE. No EffectCraft UI, icons or other assets are included; its three fonts that this repository did not already have are listed below.
-Stage 1B embeds Inter Bold, Inter Italic and Noto Serif Regular (SIL OFL 1.1) from crates/motion2d/assets/fonts/,
-with their licence texts and attribution records beside them; see crates/motion2d/NOTICE and ATTRIBUTION.md.
+EffectCraft engine (third_party/effectcraft)
+--------------------------------------------
+The 2D/3D motion engine vendored unchanged under third_party/effectcraft is EffectCraft, licensed under MIT OR
+Apache-2.0. Its licence texts (LICENSE-MIT, LICENSE-APACHE), NOTICE and ATTRIBUTION.md, and the font licences in
+assets/fonts, are kept there and apply to that tree.

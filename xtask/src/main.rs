@@ -218,12 +218,16 @@ fn cmd_layers() -> Result<(), String> {
     }
 }
 
+/// Crates that are native only: the vendored EffectCraft engine behind the Motion adapter is not part of the web build.
+const NOT_WASM: &[&str] = &["motion-engine"];
+
 /// Workspace packages that must build for wasm32: all L0–L5 crates plus
 /// the egui shell.
 fn wasm_set() -> Result<Vec<String>, String> {
     let crates = layers::from_metadata(&metadata()?)?;
     Ok(crates
         .into_iter()
+        .filter(|c| !NOT_WASM.contains(&layers::short_name(&c.name)))
         .filter(|c| match layers::classify(&c.name) {
             Some(layers::Class::Layer(l)) => l <= 5 || layers::short_name(&c.name) == "ui-egui",
             Some(layers::Class::Standalone) => true,

@@ -1,0 +1,23 @@
+[package]
+name = "labsgraphics-motion-engine"
+description = "Luigi Motion's adapter over the original EffectCraft engine (third_party/effectcraft): owns one EffectCraft Session; no UI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The EffectCraft crates are vendored unchanged under third_party/effectcraft (a separate cargo workspace, excluded
+# from this one), so they are path dependencies, not workspace members. `effectcraft-host` is the fully wired
+# Session (media, expressions, scripting, plug-ins, exporter); `effectcraft-engine` is the Session and command API.
+[dependencies]
+effectcraft-effects = { path = "../../third_party/effectcraft/crates/effects" }
+effectcraft-engine = { path = "../../third_party/effectcraft/crates/engine" }
+effectcraft-host = { path = "../../third_party/effectcraft/crates/host" }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"

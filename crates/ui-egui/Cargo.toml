@@ -32,8 +32,6 @@ labsgraphics-plugins = { workspace = true }
 labsgraphics-algo = { workspace = true }
 labsgraphics-text = { workspace = true }
 labsgraphics-vector = { workspace = true }
-# The 2D Motion screen's project/composition engine (Stage 3A); standalone (L0), used only by `panels/motion_2d`.
-labsgraphics-motion2d = { workspace = true }
 # Only MAX_BRUSH_SIZE: `ui.set brushSize` validates against the Brush Settings range up front.
 labsgraphics-paint = { workspace = true }
 # Reading files to open them (bounded reads, a clear error for files larger than memory).
@@ -63,6 +61,8 @@ web-time = { workspace = true }
 # `FilePanels::pump_with`: rfd's folder picker and file paths exist on native only. Agents in the
 # open window (`craft::automation::agents`: the link, the launcher's switch, the Agents page) too.
 craft = { workspace = true, features = ["dialogs", "update", "automation-agents"] }
+# 2D Motion's EffectCraft engine adapter: native only, so the web build never links the engine.
+labsgraphics-motion-engine = { workspace = true }
 rayon = { workspace = true }
 # Safe native UI-language APIs (Windows/macOS); no subprocess or web dependency.
 sys-locale = "=0.3.2"
