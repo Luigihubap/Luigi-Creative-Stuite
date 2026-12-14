@@ -39,7 +39,7 @@ craft-xml = { workspace = true }
 craft-psd = { workspace = true }
 labsgraphics-format = { workspace = true }
 labsgraphics-plugins = { workspace = true }
-base64 = "0.22"
+base64 = "0.23"
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 labsgraphics-codecs = { workspace = true }
 labsgraphics-formats = { workspace = true }

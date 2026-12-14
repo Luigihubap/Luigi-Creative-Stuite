@@ -39,8 +39,8 @@ kurbo = { version = "0.13", features = ["serde"] }
 tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
 # Same crates.io 0.5 requirement as EffectCraft; resolved to craft-libs' linesweeper by the workspace's [patch.crates-io].
 linesweeper = "0.5"
-skrifa = { version = "0.44", default-features = false, features = ["std"] }
-harfrust = { version = "0.12", default-features = false, features = ["std"] }
+skrifa = { version = "0.47", default-features = false, features = ["std"] }
+harfrust = { version = "0.13", default-features = false, features = ["std"] }
 unicode-bidi = "0.3.18"
 unicode-linebreak = "0.1.5"
 craft-ecproj-format = { workspace = true }
