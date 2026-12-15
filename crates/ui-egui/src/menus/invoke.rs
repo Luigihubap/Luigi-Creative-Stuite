@@ -158,14 +158,6 @@ fn invoke_early_commands(app: &mut LabsGraphicsApp, ctx: &egui::Context, id: &st
     if id == "edit.undo" && crate::retouch_ui::remove_pending_undo_last(app) {
         return Some(Ok(json!({"strokes": app.remove_pending.len()})));
     }
-    // File > New, Open, Save and Save As work on the Motion project (`.lmotion`) while Motion is current.
-    if let Some(r) = crate::scene3d::project::menu(app, id, params) {
-        return Some(r);
-    }
-    // Motion's 3D scene has its own steps, the finished drags of its transform tools (`scene3d::history_step`).
-    if let Some(r) = crate::scene3d::history_step(app, id) {
-        return Some(r.map(|_| Value::Null));
-    }
     if let Some(r) = crate::vector_ui::pen_history_step(app, id) {
         return Some(r.map(|_| Value::Null));
     }

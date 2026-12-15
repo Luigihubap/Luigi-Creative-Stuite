@@ -228,12 +228,6 @@ pub(crate) static PANELS: &[PanelEntry] = &[
     floating("gradientEditor", || tl!("Gradient Editor").to_string(), "blend", [520.0, 440.0], |app, ui| scrolled(app, ui, crate::gradient_ui::editor::show)),
     floating("measurementLog", || tl!("Measurement Log").to_string(), "ruler", [620.0, 320.0], crate::tools::analysis::log_panel::body),
     floating("notes", || tl!("Notes").to_string(), "square_plus", [260.0, 300.0], |app, ui| scrolled(app, ui, crate::tools::analysis::notes_panel::body)),
-    // Motion's panels (the approved 3D reference). Every layout holds them once, closed outside Motion.
-    PanelEntry { heights: Some(PROPERTIES_HEIGHTS), ..floating("hierarchyScene", || "Hierarchy & Scene".to_owned(), "layers", [300.0, 300.0], super::motion_3d::hierarchy) },
-    PanelEntry { heights: Some(PROPERTIES_HEIGHTS), ..floating("environmentLighting", || "Environment & Lighting".to_owned(), "contrast", [300.0, 300.0], super::motion_3d::environment) },
-    PanelEntry { heights: Some(PROPERTIES_HEIGHTS), ..floating("materialsTextures", || "3D Materials & Textures".to_owned(), "swatch_book", [300.0, 300.0], super::motion_3d::materials) },
-    PanelEntry { heights: Some(PROPERTIES_HEIGHTS), ..floating("meshProperties", || "3D Text & Mesh Properties".to_owned(), "adjustments", [300.0, 300.0], super::motion_3d::mesh_properties) },
-    PanelEntry { heights: Some(COLOR_HEIGHTS), ..floating("exportPanel", || "Export".to_owned(), "square_plus", [300.0, 200.0], super::motion_3d::export) },
 ];
 
 /// The Color panel menu's states, from the panel's own state.
@@ -451,50 +445,8 @@ fn graphics_layout() -> Layout<String> {
     Layout::new(Some(root), floating)
 }
 
-/// The panels Motion docks at the end edge, from the window edge inward and top to bottom: Materials, Mesh Properties
-/// and Export in the outer column; Hierarchy and Environment in the inner column beside the viewport.
-static MOTION_OUTER: [&str; 3] = ["materialsTextures", "meshProperties", "exportPanel"];
-static MOTION_INNER: [&str; 2] = ["hierarchyScene", "environmentLighting"];
-
-/// The panels of the Motion layout, besides the toolbar and the Timeline.
-fn motion_panels() -> impl Iterator<Item = &'static str> {
-    MOTION_OUTER.iter().chain(MOTION_INNER.iter()).copied()
-}
-
-/// Motion's layout, after the approved 3D reference: the tool strip at the start edge, the viewport (the canvas, the one
-/// document view) with the Timeline docked below it, and at the end edge two columns of docked panels. Every other panel
-/// keeps its place in a column of icons so the layout still holds every registered panel once; the workspace closes them.
-/// All of them are ordinary dock panels: they drag, rearrange, resize, collapse, close, dock and undock.
-fn motion_layout() -> Layout<String> {
-    let group = |panels: &[&str]| Group::new(panels.iter().map(|panel| (*panel).to_owned()).collect(), 0);
-    let toolbar = Column::new(vec![Group::new(vec![TOOLBAR.to_owned()], 0)]).with_steps(1);
-    let outer = Column::new(MOTION_OUTER.iter().map(|panel| group(&[*panel])).collect());
-    let inner = Column::new(MOTION_INNER.iter().map(|panel| group(&[*panel])).collect());
-    let icons = Column::new(LEGACY_GROUPS.iter().map(|(_, panels)| group(panels)).collect()).with_iconic(true);
-    let canvas =
-        Node::split(Axis::Y, SplitSize::FixedSecond(TIMELINE_HEIGHT), Node::tabs(vec![CANVAS.to_owned()], 0), Node::tabs(vec!["timeline".to_owned()], 0));
-    // The right dock takes about a third of the window, as in the reference.
-    let beside = Node::split(Axis::X, SplitSize::Ratio(0.66), canvas, Node::dock(DockEdge::End, vec![outer, inner, icons]));
-    let root = Node::split(Axis::X, SplitSize::FixedFirst(TOOLBAR_DOCK_WIDTH), Node::dock(DockEdge::Start, vec![toolbar]), beside);
-    let docked: Vec<&str> = motion_panels().collect();
-    let floating = PANELS
-        .iter()
-        .filter(|panel| !docked.contains(&panel.id))
-        .filter_map(|panel| panel.float_size.map(|size| (panel.id, size)))
-        .zip(1_u64..)
-        .map(|((id, size), window)| Floating::single(window, vec![id.to_owned()], 0, float_rect(id, size)))
-        .collect();
-    Layout::new(Some(root), floating)
-}
-
 /// The panels a built-in workspace shows, by name; any other name is Graphics.
 fn preset_panels(name: &str) -> Vec<&'static str> {
-    if name == "Motion" {
-        let mut shown: Vec<&'static str> = vec![TOOLBAR];
-        shown.extend(motion_panels());
-        shown.push("timeline");
-        return shown;
-    }
     if name != "Luigi Art" {
         let mut shown: Vec<&'static str> = vec![TOOLBAR];
         shown.extend(graphics_shown());
@@ -518,7 +470,6 @@ pub(crate) fn preset(name: &str) -> Workspace<String> {
     let closes = PANELS.iter().map(|panel| panel.id).filter(|id| !shown.contains(id)).map(|id| Action::close(id.to_owned()));
     let base = match name {
         "Luigi Art" => luigi_layout(),
-        "Motion" => motion_layout(),
         _ => graphics_layout(),
     };
     let mut workspace = Workspace::new(base);
@@ -527,7 +478,6 @@ pub(crate) fn preset(name: &str) -> Workspace<String> {
     if workspace.apply_all(closes, false, |panel: &String| permissions(panel)).is_err() {
         workspace = Workspace::new(match name {
             "Luigi Art" => full_layout(),
-            "Motion" => motion_layout(),
             _ => graphics_layout(),
         });
     }

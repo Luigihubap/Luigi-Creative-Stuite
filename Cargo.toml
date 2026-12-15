@@ -1,9 +1,6 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "apps/*", "xtask"]
-# The original EffectCraft engine is vendored unchanged as its own cargo workspace (third_party/effectcraft/PROVENANCE.md);
-# crates/motion-engine reaches it by path.
-exclude = ["third_party/effectcraft"]
 default-members = ["crates/*", "apps/labsgraphics", "apps/labsgraphics-cli", "xtask"]
 
 [workspace.package]
@@ -31,8 +28,6 @@ labsgraphics-formats = { package = "craft-file-formats", git = "https://github.c
 labsgraphics-raw = { path = "crates/raw" }
 craft-affinity = { git = "https://github.com/storytold/craft-libs", rev = "af4e8181e69dd26d6f3537b881dd78ec466d374d" }
 labsgraphics-compose = { path = "crates/compose" }
-# Luigi Motion's adapter over the vendored EffectCraft engine; native builds only (ui-egui takes it for non-wasm targets).
-labsgraphics-motion-engine = { path = "crates/motion-engine" }
 labsgraphics-gpu = { path = "crates/gpu" }
 labsgraphics-paint = { path = "crates/paint" }
 labsgraphics-algo = { path = "crates/algo" }

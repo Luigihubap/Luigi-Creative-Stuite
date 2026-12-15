@@ -133,7 +133,7 @@ enum RightEnd {
     Search,
     /// A row of the workspace switcher's menu was picked.
     Workspace(crate::workspace_ui::SwitcherPick),
-    /// A tab of the workspace pill (Luigi Art, Graphics, Motion) was clicked: its workspace id.
+    /// A tab of the workspace pill (Luigi Art, Graphics) was clicked: its workspace id.
     Pill(&'static str),
 }
 
@@ -145,7 +145,7 @@ fn right_end(ui: &mut egui::Ui, searching: bool, current: &str, owner: bool, wor
             ends.push(end);
         }
     };
-    // The workspace pill first (Luigi Art, Graphics, Motion), then Search and the workspace menu.
+    // The workspace pill first (Luigi Art, Graphics), then Search and the workspace menu.
     if let Some(id) = super::title_bar::workspace_pill(ui, current, owner) {
         send(RightEnd::Pill(id));
     }

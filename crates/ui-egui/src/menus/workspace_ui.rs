@@ -49,10 +49,9 @@ pub struct Workspaces {
 
 /// The built-in workspaces as (id, English name), in menu order (the catalog's Window › Workspace rows). The id
 /// `essentials` is kept as the stored id of the Graphics workspace, so saved layouts and commands stay valid.
-const BUILTIN: [(&str, &str); 3] = [
+const BUILTIN: [(&str, &str); 2] = [
     ("essentials", "Graphics"),
     ("pixelArt", "Luigi Art"),
-    ("motion", "Motion"),
 ];
 
 /// The preference keys a workspace can capture beside its layout.
@@ -110,10 +109,18 @@ pub fn load(app: &mut LabsGraphicsApp) {
             set.saved = stored.saved;
             set.locked = stored.locked;
             set.edited = stored.edited;
+            // A build that had Motion may have been closed in it: open Graphics, as it was last left.
+            let removed = stored.current == "motion" && set.find("motion").is_none();
             if set.find(&stored.current).is_some() {
                 set.current = stored.current;
             }
+            let graphics = removed.then(|| set.layout().cloned()).flatten();
             *app.workspaces = Workspaces { set };
+            if let Some(layout) = graphics {
+                std::sync::Arc::make_mut(&mut app.ui.docking).replace(layout);
+                crate::dock::persist(app);
+                store(app);
+            }
             refresh_luigi_layout(app);
         }
         None => {
@@ -232,7 +239,7 @@ pub fn save(app: &mut LabsGraphicsApp, name: &str) -> Result<String, String> {
     save_keeping(app, name, WorkspaceKeeps::new(false, false, false))
 }
 
-/// Whether `name` is the name of a built-in workspace (any case): Luigi Art, Graphics and Motion are protected, so a
+/// Whether `name` is the name of a built-in workspace (any case): Luigi Art and Graphics are protected, so a
 /// custom layout never takes their name or replaces them.
 fn is_builtin_name(app: &LabsGraphicsApp, name: &str) -> bool {
     let wanted = name.trim().to_lowercase();
@@ -610,7 +617,7 @@ mod tests {
             panel_docking::show_panel(&mut app, "paragraph", Some(true)).unwrap();
             let id = save(&mut app, "Host layout").unwrap();
             app.ui.panels.menu_bar = menu_bar;
-            select(&mut app, "motion").unwrap();
+            select(&mut app, "pixelArt").unwrap();
             assert!(!shown(&app, "character"));
             select(&mut app, &id).unwrap();
             assert_eq!(app.ui.panels.menu_bar, menu_bar, "select");
@@ -626,17 +633,17 @@ mod tests {
     #[test]
     fn built_in_workspaces_cannot_be_overwritten_or_deleted() {
         let (mut app, _ctx) = app();
-        for name in ["Graphics", "luigi art", " MOTION "] {
+        for name in ["Graphics", "luigi art"] {
             assert!(save(&mut app, name).is_err(), "{name} is protected");
         }
         assert!(app.workspaces.set.saved.is_empty());
-        for id in ["essentials", "pixelArt", "motion"] {
+        for id in ["essentials", "pixelArt"] {
             assert!(delete_id(&mut app, id).is_err(), "{id} cannot be deleted");
             assert!(app.workspaces.set.find(id).is_some(), "{id} is still there");
         }
-        assert!(delete(&mut app, "Motion").is_err());
+        assert!(delete(&mut app, "Graphics").is_err());
         let id = save(&mut app, "Mine").unwrap();
-        select(&mut app, "motion").unwrap();
+        select(&mut app, "pixelArt").unwrap();
         delete_id(&mut app, &id).unwrap();
         assert!(app.workspaces.set.saved.is_empty());
     }
@@ -651,7 +658,7 @@ mod tests {
         let id = save_keeping(&mut app, "Retouch", WorkspaceKeeps::new(true, false, false)).unwrap();
         assert_eq!(app.workspaces.set.current, id);
         assert!(app.session.prefs().workspace_extras.contains_key(&id), "the Capture boxes are stored");
-        select(&mut app, "motion").unwrap();
+        select(&mut app, "pixelArt").unwrap();
         app.session.prefs.edit(|p| p.shortcuts.clear());
         select(&mut app, &id).unwrap();
         assert!(shown(&app, "character"));

@@ -485,7 +485,6 @@ pub(crate) const TAKERS: &[fn(&mut LabsGraphicsApp, &egui::Context)] = &[
     alerts::take,
     crate::file_open::take_open_alerts,
     discard_ui::take,
-    crate::scene3d::project::take,
     open_prompt::take,
     credits::take,
     crate::file_info_ui::take,

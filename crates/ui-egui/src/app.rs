@@ -264,7 +264,7 @@ impl LabsGraphicsApp {
 }
 
 impl eframe::App for LabsGraphicsApp {
-    /// The window's saved state (`ui.ron`, which holds the Motion scene with its materials and textures) is written every
+    /// The window's saved state (`ui.ron`) is written every
     /// 10 seconds, not every 30, so a crash loses less.
     fn auto_save_interval(&self) -> std::time::Duration {
         std::time::Duration::from_secs(10)

@@ -118,10 +118,6 @@ impl LabsGraphicsApp {
         if let Some(r) = crate::crop_ui::intercept(self, id) {
             return r;
         }
-        // Motion's 3D scene's own steps, for automation as for the menu (`scene3d::history_step`).
-        if let Some(r) = crate::scene3d::history_step(self, id) {
-            return r.map(|_| Value::Null);
-        }
         if id == "edit.undo" && actions::library::edit_undo_label(self).is_some() {
             return actions::library::undo(self);
         }

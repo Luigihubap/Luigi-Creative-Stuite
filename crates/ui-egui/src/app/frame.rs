@@ -237,9 +237,6 @@ impl LabsGraphicsApp {
                 canvas::document_area::each_pass(app, ui.ctx());
                 if home {
                     canvas::document_area(app, ui);
-                } else if panels::motion_2d::active(app) {
-                    // Motion's 2D editor takes the whole body; 3D Motion keeps the dock below.
-                    panels::motion_2d::show(app, ui);
                 } else {
                     // Shift+Tab hides the panels and keeps the tools: the toolbar is a panel of the dock.
                     let panels_hidden = cx.shell().is_some_and(|shell| shell.panels_hidden());

@@ -130,9 +130,6 @@ pub(crate) fn panel(app: &LabsGraphicsApp, id: &str) -> u64 {
             app,
             (crate::color_picker_ui::window_picker_state(app, PickWindow::Properties), colours(app), text_target(app), crate::type_tool::families_key()),
         ),
-        // Motion's Hierarchy & Scene and 3D Materials & Textures list the scene's objects, transforms and materials, which the 3D tools, Undo and Redo change
-        // without a command of their own (0 outside Motion).
-        "hierarchyScene" | "materialsTextures" => version(app, crate::scene3d::stamp(app)),
         "brushSettings" | "brushes" => version(app, brush(app)),
         "histogram" => version(app, (adjustment_preview(app), histograms(app))),
         "character" => version(app, (colours(app), type_defaults(app), text_target(app), crate::type_tool::families_key())),
@@ -347,8 +344,6 @@ pub(crate) fn canvas(app: &LabsGraphicsApp) -> u64 {
             editing,
             previews,
             (app.hover_layer, app.dialog_open(), app.jobs.focus, opening, crate::jobs_ui::batch_preview_key(app), display, gpu, app.redraw_landed),
-            // Motion's 3D scene (0 in every other workspace).
-            crate::scene3d::stamp(app),
         ),
     )
 }

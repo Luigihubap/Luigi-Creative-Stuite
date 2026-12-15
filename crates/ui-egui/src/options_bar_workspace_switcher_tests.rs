@@ -98,7 +98,7 @@ fn the_menu_lists_the_built_in_workspaces_sorted_then_reset_new_and_delete() {
     let rows = menu_rows(&h);
     assert_eq!(
         names(&rows),
-        ["Graphics", "Luigi Art", "Motion", "Reset Graphics"],
+        ["Graphics", "Luigi Art", "Reset Graphics"],
         "{rows:?}"
     );
     let checked: Vec<&str> = rows.iter().filter(|(_, on, _)| *on).map(|(n, ..)| n.as_str()).collect();
@@ -115,14 +115,14 @@ fn the_menu_lists_the_built_in_workspaces_sorted_then_reset_new_and_delete() {
 fn picking_a_workspace_makes_it_current_as_window_workspace_does() {
     let mut h = harness(Tool::Move);
     open_menu(&mut h);
-    pick(&mut h, "Motion");
-    assert_eq!(h.state().workspaces.set.current, "motion");
+    pick(&mut h, "Luigi Art");
+    assert_eq!(h.state().workspaces.set.current, "pixelArt");
     assert!(menu_rows(&h).is_empty(), "the menu closes");
     open_menu(&mut h);
     let rows = menu_rows(&h);
     let checked: Vec<&str> = rows.iter().filter(|(_, on, _)| *on).map(|(n, ..)| n.as_str()).collect();
-    assert_eq!(checked, ["Motion"]);
-    assert!(names(&rows).contains(&"Reset Motion"), "Reset names the current workspace: {rows:?}");
+    assert_eq!(checked, ["Luigi Art"]);
+    assert!(names(&rows).contains(&"Reset Luigi Art"), "Reset names the current workspace: {rows:?}");
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn saved_workspaces_follow_the_built_in_ones() {
     let rows = menu_rows(&h);
     let names = names(&rows);
     let at = names.iter().position(|n| *n == "My Layout").unwrap_or_else(|| panic!("the saved workspace is listed: {names:?}"));
-    assert_eq!(names.get(at - 1), Some(&"Motion"), "after the built-in ones: {names:?}");
+    assert_eq!(names.get(at - 1), Some(&"Luigi Art"), "after the built-in ones: {names:?}");
     assert_eq!(names.get(at + 1), Some(&"Reset My Layout"), "then Reset: {names:?}");
     assert!(rows.iter().any(|(n, on, _)| n == "My Layout" && *on), "a new workspace is current");
 }

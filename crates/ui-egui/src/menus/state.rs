@@ -19,15 +19,8 @@ pub fn is_enabled(app: &LabsGraphicsApp, id: &str) -> bool {
     if id == "ui.symmetryTransform" {
         return crate::symmetry_ui::can_transform(app);
     }
-    // File > New, Open, Save and Save As belong to the Motion project while Motion is current.
-    if let Some(on) = crate::scene3d::project::menu_enabled(app, id) {
-        return on;
-    }
     // Draft Pen points can be undone even when the document has no History entries; Redo would
     // put a finished Pen path back beside its own edited draft. Step Backward/Forward alike.
-    if let Some(on) = crate::scene3d::history_enabled(app, id) {
-        return on;
-    }
     if let Some(on) = crate::vector_ui::pen_history_enabled(app, id) {
         return on;
     }

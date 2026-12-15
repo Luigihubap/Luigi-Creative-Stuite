@@ -61,8 +61,6 @@ web-time = { workspace = true }
 # `FilePanels::pump_with`: rfd's folder picker and file paths exist on native only. Agents in the
 # open window (`craft::automation::agents`: the link, the launcher's switch, the Agents page) too.
 craft = { workspace = true, features = ["dialogs", "update", "automation-agents"] }
-# 2D Motion's EffectCraft engine adapter: native only, so the web build never links the engine.
-labsgraphics-motion-engine = { workspace = true }
 rayon = { workspace = true }
 # Safe native UI-language APIs (Windows/macOS); no subprocess or web dependency.
 sys-locale = "=0.3.2"

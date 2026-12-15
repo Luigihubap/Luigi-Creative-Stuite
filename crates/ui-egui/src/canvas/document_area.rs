@@ -28,14 +28,7 @@ use super::{LabsGraphicsApp, canvas_view};
 pub fn document_area(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     // Files the OS drops on the main window outside the tab strip: the Home screen has no other target (#16588).
     let dropped = super::window_drop::take(ui, ui.max_rect());
-    if crate::scene3d::active(app) {
-        // Motion's 3D viewport takes the area; no other workspace reaches it (`scene3d`).
-        app.dock_drop_rect = None;
-        app.drop_canvas_rect = None;
-        app.ui.task_bar_shown = None;
-        crate::scene3d::show(ui);
-        crate::panels::motion_2d::switch_from_3d(ui);
-    } else if crate::jobs_ui::batch_preview(app, ui) {
+    if crate::jobs_ui::batch_preview(app, ui) {
         // The preview replaces the tabs: a floating window dropped meanwhile docks nowhere (#16415).
         app.dock_drop_rect = None;
         // It replaces the canvas too: a file dropped where the canvas was opens, not into the hidden document.

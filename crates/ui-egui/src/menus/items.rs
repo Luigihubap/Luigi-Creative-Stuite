@@ -293,7 +293,7 @@ pub fn base_rows(app: &LabsGraphicsApp) -> Vec<Row> {
     // Window › Workspace: saved workspaces follow the presets, checked while current.
     let set = &app.workspaces.set;
     if !set.saved.is_empty()
-        && let Some(after) = rows.iter().position(|i| i.command.id == "window.workspace.motion")
+        && let Some(after) = rows.iter().position(|i| i.command.id == "window.workspace.pixelArt")
     {
         let wp = ["Window", "Workspace"];
         let entries = set.saved.iter().map(|w| {

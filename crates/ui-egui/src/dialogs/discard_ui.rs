@@ -123,7 +123,7 @@ impl LabsGraphicsApp {
     /// Whether closing now would lose work: a document has unsaved changes and closing wasn't
     /// confirmed. The web build has the browser ask before leaving the page while this holds (#1380).
     pub fn has_unsaved_work(&self) -> bool {
-        !self.allow_close && (self.session.documents().iter().any(|d| d.is_dirty()) || crate::scene3d::project::unsaved_work(self))
+        !self.allow_close && (self.session.documents().iter().any(|d| d.is_dirty()))
     }
 }
 
@@ -132,10 +132,6 @@ impl LabsGraphicsApp {
 /// Quit, the close button, the OS's quit event, `app.quit`) ends up here as a close request. On
 /// `Close` the runtime leaves through the platform's own quit where there is one (macOS).
 pub fn close_decision(app: &mut LabsGraphicsApp) -> CloseDecision {
-    // An unsaved Motion project asks first (Save / Don't Save / Cancel), then the documents are asked about as before.
-    if !app.allow_close && crate::scene3d::project::close_guard(app) {
-        return CloseDecision::Hold;
-    }
     if !app.allow_close && intercept(app, EXIT, &Value::Null) {
         return CloseDecision::Hold;
     }
@@ -191,10 +187,6 @@ fn advance(app: &mut LabsGraphicsApp, ctx: &egui::Context) {
     }
     let Some(Prompt { id, mut params, target, .. }) = app.discard.take() else { return };
     if id == EXIT {
-        // Every document is answered: an unsaved Motion project is asked about last, and quitting goes on from its answer.
-        if crate::scene3d::project::close_guard(app) {
-            return;
-        }
         app.allow_close = true;
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         return;

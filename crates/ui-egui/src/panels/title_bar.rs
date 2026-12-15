@@ -6,7 +6,7 @@ use super::{LabsGraphicsApp, brand};
 // ----------------------------------------------------------------------------- title bar
 
 /// The app's top bar, in the shell's title slot: brand mark, menus, the document title and, at the far end, the
-/// workspace pill (Luigi Art, Graphics, Motion). Command search and appearance mode live in Edit › Search and
+/// workspace pill (Luigi Art, Graphics). Command search and appearance mode live in Edit › Search and
 /// Window › Appearance (#13577).
 /// The framework `TitleBar` follows the window's frame: with the app's own frame (Windows and Linux) it is also the
 /// window's title bar and the caption buttons take its ends; with the system's frame it shows the content and no title.
@@ -40,8 +40,8 @@ pub fn title_bar(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     }
 }
 
-/// The workspace pill's tabs as (workspace id, name): Luigi Art, Graphics and Motion.
-const PILL_TABS: [(&str, &str); 3] = [("pixelArt", "Luigi Art"), ("essentials", "Graphics"), ("motion", "Motion")];
+/// The workspace pill's tabs as (workspace id, name): Luigi Art and Graphics.
+const PILL_TABS: [(&str, &str); 2] = [("pixelArt", "Luigi Art"), ("essentials", "Graphics")];
 
 /// The pill at the bar's far end: one flat rounded strip with a tab per built-in workspace; the current one is filled
 /// blue. Returns the id of the workspace whose tab was clicked. Drawn as one fixed-size strip, so it looks the same in
@@ -87,11 +87,6 @@ pub(crate) fn title_text(app: &LabsGraphicsApp) -> String {
 }
 
 fn title_text_for(app: &LabsGraphicsApp, identity: crate::os_window::LaunchIdentity) -> String {
-    if app.workspaces.set.current == "motion" {
-        let project = crate::scene3d::project::info(app.ctx());
-        let name = if project.dirty { format!("{} •", project.name) } else { project.name };
-        return format!("{} — {}{}", crate::os_window::name_for(identity), name, if identity == crate::os_window::LaunchIdentity::NightlyV1 { " (Nightly)" } else { "" });
-    }
     let document = app.session.active().map(|d| (d.doc.name.as_str(), d.is_dirty()));
     crate::channel_titles::drawn_title(
         crate::os_window::name_for(identity),
@@ -108,11 +103,6 @@ pub fn window_title(app: &LabsGraphicsApp) -> String {
 }
 
 fn window_title_for(app: &LabsGraphicsApp, identity: crate::os_window::LaunchIdentity) -> String {
-    if app.workspaces.set.current == "motion" {
-        let project = crate::scene3d::project::info(app.ctx());
-        let name = if project.dirty { format!("{} •", project.name) } else { project.name };
-        return format!("{} — {}", crate::os_window::name_for(identity), name);
-    }
     let document = app.session.active().map(|d| (d.doc.name.as_str(), d.is_dirty()));
     crate::channel_titles::os_title(crate::os_window::name_for(identity), document, app.session.prefs().interface.show_file_name_in_title)
 }

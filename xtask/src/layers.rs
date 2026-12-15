@@ -63,9 +63,6 @@ pub const TABLE: &[(&str, Class)] = &[
     ("engine-paint", Class::Layer(5)),
     ("engine-vector", Class::Layer(5)),
     ("engine", Class::Layer(5)),
-    // Luigi Motion's adapter over the vendored EffectCraft engine (third_party/effectcraft); `ui-egui` uses it on native
-    // targets only, and `NOT_WASM` keeps it out of the wasm set.
-    ("motion-engine", Class::Layer(5)),
     ("ui-egui", Class::Layer(6)),
     ("automation", Class::Layer(6)),
     ("platform", Class::Layer(6)),

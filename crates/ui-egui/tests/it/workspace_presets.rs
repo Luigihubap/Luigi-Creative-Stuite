@@ -9,10 +9,9 @@ use serde_json::{Value, json};
 /// The panels the presets differ in, in the order [`shown`] reports them.
 const PANELS: [&str; 6] = ["color", "properties", "navigator", "history", "character", "layers"];
 
-const PRESETS: [(&str, &str, &[&str], bool); 3] = [
+const PRESETS: [(&str, &str, &[&str], bool); 2] = [
     ("essentials", "Graphics", &["color", "properties", "navigator", "layers"], false),
     ("pixelArt", "Luigi Art", &["colorWheel", "mixingPlate", "studioTools", "brushes", "canvasProperties", "layers"], false),
-    ("motion", "Motion", &[], true),
 ];
 
 fn app() -> Box<LabsGraphicsApp> {
@@ -131,7 +130,7 @@ fn open_timeline_is_saved_without_saving_playback() {
 #[test]
 fn custom_workspaces_restore_timeline_visibility_and_dock_after_presets() {
     let mut app = app();
-    for (name, suffix) in [("Custom still", "pixelArt"), ("Custom motion", "motion")] {
+    for (name, suffix) in [("Custom still", "pixelArt"), ("Custom graphics", "essentials")] {
         select(&mut app, suffix);
         invoke(&mut app, "window.panel.history", json!({}));
         let expected = layout(&app);
@@ -139,7 +138,7 @@ fn custom_workspaces_restore_timeline_visibility_and_dock_after_presets() {
         let mut session = Session::new();
         session.load_prefs_json(&app.session.prefs_to_json()).unwrap();
         let mut restored = LabsGraphicsApp::new(session, Default::default());
-        select(&mut restored, if suffix == "motion" { "essentials" } else { "motion" });
+        select(&mut restored, if suffix == "essentials" { "pixelArt" } else { "essentials" });
         invoke(&mut restored, "window.workspace.select", json!({"name": name}));
         assert_eq!(shown(&restored), shown(&app), "custom select {name}");
         assert_eq!(is_open(&restored, "timeline"), expected["timeline"], "custom select {name}");
@@ -158,7 +157,7 @@ fn legacy_workspace_without_timeline_visibility_still_loads() {
     let luigi = craft::behavior::dock::Workspace::clone(&app.ui.docking);
     // PLAN: assumed the integration crate reaches `craft` (the facade) as the app crate does.
     app.workspaces.set.saved.push(craft::behavior::dock::NamedWorkspace::new("legacy", "Legacy", luigi));
-    select(&mut app, "motion");
+    select(&mut app, "essentials");
     invoke(&mut app, "window.workspace.select", json!({"name": "Legacy"}));
     assert_eq!(shown(&app), ["layers"]);
     assert!(!is_open(&app, "timeline"));

@@ -439,24 +439,15 @@ fn ui_set_toolbar_columns_sets_the_toolbar_columns_steps() {
     }
 }
 
-/// Motion docks the 3D reference's five panels and the Timeline; the Graphics panels are closed there and keep
-/// their places in the column of icons, so the layout is valid and still holds every registered panel.
+/// Motion is not part of the app: no Motion workspace, no 3D panels, and Graphics keeps its layout.
 #[test]
-fn motion_docks_the_3d_panels_and_the_timeline() {
+fn no_motion_workspace_or_panels_exist() {
     let mut app = app();
-    invoke(&mut app, "window.workspace.motion", json!({})).unwrap();
-    app.ui.docking.validate().expect("Motion's layout is valid");
-    for panel in ["hierarchyScene", "environmentLighting", "materialsTextures", "meshProperties", "exportPanel", "timeline"] {
-        assert!(is_shown(&app, panel), "{panel} is shown in Motion");
+    assert!(invoke(&mut app, "window.workspace.motion", json!({})).is_err(), "no Motion workspace command");
+    assert!(app.workspaces.set.find("motion").is_none());
+    for panel in ["hierarchyScene", "environmentLighting", "materialsTextures", "meshProperties", "exportPanel"] {
+        assert!(!registry::registered(&panel.to_owned()), "{panel} is gone");
     }
-    for panel in ["layers", "properties", "color", "navigator"] {
-        assert!(!is_shown(&app, panel), "{panel} is closed in Motion");
-    }
-    for entry in registry::PANELS {
-        assert!(app.ui.docking.layout().contains(&entry.id.to_owned()), "{} keeps a place in Motion", entry.id);
-    }
-    assert_eq!(toolbar_edge(&app), Some(DockEdge::Start), "the toolbar has the start dock to itself");
-    // Outside Motion the 3D panels are closed.
-    invoke(&mut app, "window.workspace.essentials", json!({})).unwrap();
-    assert!(!is_shown(&app, "hierarchyScene") && is_shown(&app, "layers"), "Graphics is unchanged");
+    app.ui.docking.validate().expect("the layout is valid");
+    assert!(is_shown(&app, "layers"), "Graphics is unchanged");
 }
