@@ -3486,3 +3486,137 @@ fn stroke_brush_takes_the_smoothing_param() {
     assert_eq!(stroke_brush(&base, &json!({"smoothing": 1e9})).smoothing.amount, 1.0);
     assert_eq!(stroke_brush(&base, &json!({"smoothing": -5})).smoothing.amount, 0.0);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Stage 2: paint thickness (height map)
+// ---------------------------------------------------------------------------------------------
+
+fn white_session(w: u32, h: u32) -> Session {
+    let mut s = session(w, h, 8, "rgb");
+    paint_layer(&mut s, |x, _| if x < (w as i32) / 2 { [0.1, 0.2, 0.9, 1.0] } else { [1.0, 1.0, 1.0, 1.0] });
+    s
+}
+
+fn impasto_stroke(s: &mut Session, mode: &str, thickness: f64) {
+    s.execute(
+        "paint.smudge",
+        json!({"points": [[15, 25], [45, 25], [75, 25]], "size": 20, "hardness": 100, "strength": 80, "impasto": mode, "colorLoad": 70, "texture": 80, "paintThickness": thickness}),
+    )
+    .unwrap();
+}
+
+fn height_of(s: &Session) -> Option<Surface> {
+    let d = s.active().unwrap();
+    d.doc.layer(d.active_layer.unwrap()).unwrap().paint_height.clone()
+}
+
+fn colours(s: &Session) -> Vec<[f32; 4]> {
+    let d = s.active().unwrap();
+    let l = d.doc.layer(d.active_layer.unwrap()).unwrap().surface().unwrap();
+    let b = d.doc.bounds();
+    (b.y0..b.y1).flat_map(|y| (b.x0..b.x1).map(move |x| (x, y))).map(|(x, y)| l.rgba(x, y)).collect()
+}
+
+fn max_height(h: &Surface, b: Rect) -> f32 {
+    (b.y0..b.y1).flat_map(|y| (b.x0..b.x1).map(move |x| (x, y))).map(|(x, y)| h.rgba(x, y)[0]).fold(0.0, f32::max)
+}
+
+#[test]
+fn stage2_height_format_agrees_between_doc_and_paint() {
+    assert_eq!(labsgraphics_doc::paint_height_format(), labsgraphics_paint::impasto::height_format());
+}
+
+#[test]
+fn stage2_impasto_stroke_records_thickness_without_touching_colour_data() {
+    let mut s = white_session(90, 50);
+    assert!(height_of(&s).is_none(), "a fresh layer has no thickness");
+    impasto_stroke(&mut s, "bristle", 80.0);
+    let h = height_of(&s).expect("the stroke records thickness");
+    assert!(max_height(&h, Rect::new(0, 0, 90, 50)) > 0.2, "raised paint was recorded");
+    assert_eq!(h.rgba(2, 2)[0], 0.0, "far from the stroke is bare canvas");
+    // The lighting never alters stored colour.
+    let before = colours(&s);
+    s.execute("paint.setPaintLighting", json!({"azimuth": 20, "elevation": 30, "relief": 250})).unwrap();
+    assert_eq!(before, colours(&s), "colour is independent of lighting");
+    assert_eq!(height_of(&s).unwrap().rgba(40, 25), h.rgba(40, 25), "lighting does not change thickness");
+}
+
+#[test]
+fn stage2_thickness_option_scales_the_height() {
+    let (mut thin, mut thick) = (white_session(90, 50), white_session(90, 50));
+    impasto_stroke(&mut thin, "bristle", 20.0);
+    impasto_stroke(&mut thick, "bristle", 100.0);
+    let b = Rect::new(0, 0, 90, 50);
+    assert!(max_height(&height_of(&thick).unwrap(), b) > max_height(&height_of(&thin).unwrap(), b) + 0.1);
+    let mut none = white_session(90, 50);
+    impasto_stroke(&mut none, "bristle", 0.0);
+    assert!(height_of(&none).is_none_or(|h| max_height(&h, b) == 0.0), "zero thickness lays no relief");
+}
+
+#[test]
+fn stage2_bristle_and_knife_make_different_surfaces() {
+    let (mut bristle, mut knife) = (white_session(90, 50), white_session(90, 50));
+    impasto_stroke(&mut bristle, "bristle", 80.0);
+    impasto_stroke(&mut knife, "knife", 80.0);
+    let (hb, hk) = (height_of(&bristle).unwrap(), height_of(&knife).unwrap());
+    // Roughness across the stroke: bristles have ridges and grooves, the knife a level plateau.
+    let rough = |h: &Surface| {
+        let v: Vec<f32> = (30..60).map(|x| h.rgba(x, 25)[0]).collect();
+        let m = v.iter().sum::<f32>() / v.len() as f32;
+        v.iter().map(|a| (a - m).powi(2)).sum::<f32>() / v.len() as f32
+    };
+    let col = |h: &Surface| -> Vec<f32> { (15..36).map(|y| h.rgba(45, y)[0]).collect() };
+    assert_ne!(col(&hb), col(&hk), "different cross-sections");
+    assert!(rough(&hb) > rough(&hk), "bristles are rougher along the stroke than the knife's level plateau: {} vs {}", rough(&hb), rough(&hk));
+}
+
+#[test]
+fn stage2_undo_redo_restore_thickness_and_lighting() {
+    let mut s = white_session(90, 50);
+    impasto_stroke(&mut s, "bristle", 80.0);
+    let (h, c) = (height_of(&s).unwrap(), colours(&s));
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(height_of(&s).is_none(), "undo removes the stroke's thickness with its colour");
+    s.execute("edit.redo", json!({})).unwrap();
+    let again = height_of(&s).expect("redo restores thickness");
+    assert_eq!(colours(&s), c);
+    assert_eq!(again.rgba(45, 25), h.rgba(45, 25));
+    s.execute("paint.setPaintLighting", json!({"azimuth": 300, "relief": 40})).unwrap();
+    assert_eq!(s.active().unwrap().doc.paint_light.azimuth, 300.0);
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(s.active().unwrap().doc.paint_light.is_default(), "lighting is its own history step");
+}
+
+#[test]
+fn stage2_lighting_is_clamped_and_bad_values_refused() {
+    let mut s = white_session(20, 20);
+    s.execute("paint.setPaintLighting", json!({"azimuth": 725, "elevation": 200, "relief": 9999})).unwrap();
+    let l = s.active().unwrap().doc.paint_light;
+    assert_eq!((l.azimuth, l.elevation, l.relief), (5.0, 90.0, 400.0));
+    assert!(s.execute("paint.setPaintLighting", json!({"azimuth": "left"})).is_err());
+}
+
+#[test]
+fn stage2_plain_tools_still_work_and_leave_no_thickness() {
+    let mut s = white_session(90, 50);
+    s.execute("paint.smudge", json!({"points": [[15, 25], [75, 25]], "size": 20, "strength": 80})).unwrap();
+    s.execute("paint.blur", json!({"points": [[15, 25], [75, 25]], "size": 20, "strength": 80})).unwrap();
+    assert!(height_of(&s).is_none(), "tools without Impasto Mix record no thickness");
+}
+
+#[test]
+fn stage2_large_canvas_stroke_costs_only_where_it_paints() {
+    let mut s = session(4096, 4096, 8, "rgb");
+    let t = std::time::Instant::now();
+    s.execute(
+        "paint.smudge",
+        json!({"points": [[2000, 2000], [2200, 2000]], "size": 40, "hardness": 100, "strength": 80, "impasto": "bristle", "fingerPainting": true, "paintThickness": 90}),
+    )
+    .unwrap();
+    let took = t.elapsed();
+    let h = height_of(&s).expect("recorded");
+    assert!(max_height(&h, Rect::new(1950, 1950, 2250, 2050)) > 0.0);
+    assert_eq!(h.rgba(100, 100)[0], 0.0);
+    eprintln!("large-canvas 4096x4096 impasto stroke: {took:?}");
+    assert!(took.as_secs_f32() < 20.0, "stroke took {took:?}");
+}

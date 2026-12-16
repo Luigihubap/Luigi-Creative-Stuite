@@ -443,6 +443,11 @@ pub struct Smudge {
     /// Centre of the last dab that moved the stroke, and the smoothed stroke direction (unit).
     last: Option<(f32, f32)>,
     dir: Option<(f32, f32)>,
+    /// Owner edition: the Impasto Mix mode (paint load, pigment mixing, textured tips). `None` = plain smudge.
+    impasto: Option<crate::impasto::ImpastoState>,
+    /// Stage 2: where the Impasto Mix stroke records paint thickness. `None` keeps Stage 1's look
+    /// (the relief baked into the colour); with a store the colour stays the paint's own.
+    heights: Option<std::sync::Arc<std::sync::Mutex<crate::impasto::HeightStroke>>>,
 }
 
 /// A repeatable random number in 0..1 for bristle lane `i`.
@@ -506,7 +511,33 @@ impl Smudge {
             bristles: 0.0,
             last: None,
             dir: None,
+            impasto: None,
+            heights: None,
         }
+    }
+
+    /// Impasto Mix (owner edition only): the dabs carry paint that starts as `fg` (straight RGB) at
+    /// the Color Load, mixes like pigment and leaves a textured mark. Does nothing without
+    /// [`crate::SIGNATURE_PAINT`].
+    pub fn with_impasto(self, params: crate::impasto::ImpastoParams, fg: [f32; 3]) -> Self {
+        self.with_impasto_if(crate::SIGNATURE_PAINT, params, fg)
+    }
+
+    fn with_impasto_if(mut self, enabled: bool, params: crate::impasto::ImpastoParams, fg: [f32; 3]) -> Self {
+        self.impasto = enabled.then(|| crate::impasto::ImpastoState::new(params, fg));
+        self
+    }
+
+    /// Impasto Mix records the paint's thickness in `store` instead of shading the colour. Does
+    /// nothing unless the Impasto Mix mode is installed ([`Self::with_impasto`]).
+    pub fn with_paint_height(mut self, store: std::sync::Arc<std::sync::Mutex<crate::impasto::HeightStroke>>) -> Self {
+        self.heights = self.impasto.is_some().then_some(store);
+        self
+    }
+
+    /// Whether this smudge runs the Impasto Mix mode.
+    pub fn is_impasto(&self) -> bool {
+        self.impasto.is_some()
     }
 
     /// Streaky, bristle-like smudging (0..1). 0 keeps the plain soft smudge.
@@ -530,6 +561,124 @@ impl Smudge {
     pub fn with_mode(mut self, mode: BlendMode) -> Self {
         self.mode = mode;
         self
+    }
+
+    /// One Impasto Mix dab: lay the carried paint (per bristle lane its own colour channel) through
+    /// the tip's height map, then pick up what was under the tip and carry the mix on.
+    fn impasto_dab(&mut self, work: &mut Region, fp: &Footprint) {
+        use crate::impasto::{apply_shade, height_shade, height_target, lane_of, tip_density, tip_height, ImpastoMode};
+        let alpha = self.alpha.filter(|a| *a < work.ch);
+        let strength = self.strength;
+        let (dx, dy) = {
+            let angle = self.impasto.as_ref().and_then(|s| s.params.angle);
+            match angle {
+                Some(a) => (a.cos(), a.sin()),
+                None => self.dir.unwrap_or((1.0, 0.0)),
+            }
+        };
+        let Some(st) = self.impasto.as_mut() else { return };
+        // Stage 2: the thickness store (its lock is held for the dab; a poisoned one still works).
+        let mut store = self.heights.as_ref().map(|h| h.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let thickness = store.as_ref().map_or(0.0, |h| h.thickness);
+        let wr = work.rect;
+        let r = fp.dab.radius.max(1.0);
+        let (fx, fy) = (fp.dab.center.x as f32, fp.dab.center.y as f32);
+        let (mode, tex, seed) = (st.params.mode, st.params.texture, st.params.seed);
+        let (x0, x1) = (fp.rect.x0.max(wr.x0), fp.rect.x1.min(wr.x1));
+        let (y0, y1) = (fp.rect.y0.max(wr.y0), fp.rect.y1.min(wr.y1));
+        let tip = |x: i32, y: i32| {
+            let (ox, oy) = (x as f32 + 0.5 - fx, y as f32 + 0.5 - fy);
+            (ox * -dy + oy * dx, ox * dx + oy * dy)
+        };
+        let rgb_at = |work: &Region, x: i32, y: i32| -> Option<[f32; 3]> {
+            let px = work.px(x, y);
+            let a = alpha.map_or(1.0, |a| px[a]);
+            (a > 0.05).then_some([px[0], px[1], px[2]])
+        };
+        if !st.started {
+            let (mut acc, mut ws) = ([[0.0f32; 3]; 3], [0.0f32; 3]);
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let cov = fp.at(x, y);
+                    let (u, _) = tip(x, y);
+                    let third = if u < -r / 3.0 { 0 } else if u > r / 3.0 { 2 } else { 1 };
+                    if let (true, Some(c)) = (cov > 0.01, rgb_at(work, x, y)) {
+                        for k in 0..3 {
+                            acc[third][k] += c[k] * cov;
+                        }
+                        ws[third] += cov;
+                    }
+                }
+            }
+            let under = [0, 1, 2].map(|t| (ws[t] > 0.0).then(|| [acc[t][0] / ws[t], acc[t][1] / ws[t], acc[t][2] / ws[t]]));
+            let fg = st.chan[0];
+            st.start(fg, under);
+        }
+        let load = st.load();
+        let (mut acc, mut ws) = ([[0.0f32; 3]; 3], [0.0f32; 3]);
+        let (mut dep, mut count) = (0.0f32, 0u32);
+        // The light comes from the upper left; the step towards it, in tip coordinates.
+        let (sx, sy) = (-0.7f32, -0.7f32);
+        let (du, dv) = (sx * -dy + sy * dx, sx * dx + sy * dy);
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let cov0 = fp.at(x, y);
+                if cov0 <= 0.002 {
+                    continue;
+                }
+                let (u, v) = tip(x, y);
+                let (xf, yf) = (x as f32, y as f32);
+                let lane = lane_of(u, r);
+                let ch = st.channel_of(lane);
+                // What is under this lane right now, for the pick-up.
+                if let Some(c) = rgb_at(work, x, y) {
+                    for k in 0..3 {
+                        acc[ch][k] += c[k] * cov0;
+                    }
+                    ws[ch] += cov0;
+                }
+                // The blade has a hard edge; the other tips keep the tip's own softness.
+                let cov = if mode == ImpastoMode::Knife { ((cov0 - 0.3) / 0.4).clamp(0.0, 1.0) } else { cov0 };
+                let h = tip_height(mode, u, v, r, xf, yf, seed);
+                let w = (cov * strength * tip_density(mode, h, tex) * (0.25 + 0.75 * load)).clamp(0.0, 1.0);
+                if w <= 0.0 {
+                    continue;
+                }
+                // The paint's colour is the carried colour, never shaded by its own thickness: the
+                // thickness goes to the height store and is lit when the canvas is drawn. Without a
+                // store (Stage 1 callers) the relief is baked into the colour as before.
+                let paint = match store.as_mut() {
+                    Some(hs) => {
+                        if thickness > 0.0 {
+                            let cur = hs.get(x, y);
+                            let target = height_target(mode, h, thickness, load, cur);
+                            hs.set(x, y, cur + (target - cur) * w);
+                        }
+                        st.chan[ch]
+                    }
+                    None => {
+                        let h2 = tip_height(mode, u + du, v + dv, r, xf + sx, yf + sy, seed);
+                        apply_shade(st.chan[ch], height_shade(h, h2, tex))
+                    }
+                };
+                let px = work.px_mut(x, y);
+                let pa = alpha.map_or(1.0, |a| px[a]);
+                let out_a = w + pa * (1.0 - w);
+                if out_a <= 0.0 {
+                    continue;
+                }
+                let mixed = crate::impasto::mix_pigment([px[0], px[1], px[2]], paint, w / out_a);
+                px[..3].copy_from_slice(&mixed);
+                if let Some(a) = alpha {
+                    px[a] = out_a;
+                }
+                dep += w;
+                count += 1;
+            }
+        }
+        let sampled = [0, 1, 2].map(|c| (ws[c] > 0.0).then(|| [acc[c][0] / ws[c], acc[c][1] / ws[c], acc[c][2] / ws[c]]));
+        st.decay(dep / count.max(1) as f32);
+        st.carry(sampled, 1.0);
     }
 
     /// Apply one dab to the working copy.
@@ -562,6 +711,10 @@ impl Smudge {
                 }
             }
             None => self.last = Some((fx, fy)),
+        }
+        if self.impasto.is_some() && n >= 3 && self.alpha.is_none_or(|a| a >= 3) {
+            self.impasto_dab(work, fp);
+            return;
         }
         let bristles = self.bristles;
         let lane_dir = if bristles > 0.0 { self.dir } else { None };
@@ -867,6 +1020,119 @@ mod tests {
             g.iter().cloned().fold(f32::MIN, f32::max) - g.iter().cloned().fold(f32::MAX, f32::min)
         };
         assert!(spread(1.0) > spread(0.0) + 0.05, "streaky {} vs even {}", spread(1.0), spread(0.0));
+    }
+
+    fn impasto_params(mode: crate::impasto::ImpastoMode, seed: u32) -> crate::impasto::ImpastoParams {
+        let p = mode.preset();
+        crate::impasto::ImpastoParams { mode, load: p.load / 100.0, texture: p.texture / 100.0, variation: p.variation / 100.0, angle: None, seed }
+    }
+
+    fn impasto_run(enabled: bool, mode: crate::impasto::ImpastoMode, seed: u32) -> Surface {
+        let mut s = Surface::new(PixelFormat::RGBA8);
+        s.fill_rect(Rect::new(0, 0, 90, 50), &[1.0, 1.0, 1.0, 1.0]);
+        s.fill_rect(Rect::new(0, 0, 45, 50), &[0.1, 0.2, 0.9, 1.0]);
+        let st = stroke(&[(15.0, 25.0), (75.0, 25.0)], 20.0, 0.8);
+        let mut sm = Smudge::new(0.8, None, 20.0).with_alpha(Some(3)).with_impasto_if(enabled, impasto_params(mode, seed), [0.95, 0.85, 0.05]);
+        apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| sm.dab(w, fp)).unwrap();
+        s
+    }
+
+    fn pixels(s: &Surface) -> Vec<[f32; 4]> {
+        (0..50).flat_map(|y| (0..90).map(move |x| (x, y))).map(|(x, y)| s.rgba(x, y)).collect()
+    }
+
+    /// The same stroke and seed paint the same pixels; a different seed does not.
+    #[test]
+    fn impasto_stroke_is_deterministic_for_a_seed() {
+        use crate::impasto::ImpastoMode::*;
+        for m in [Knife, Bristle, DryBristle, SoftBlend] {
+            assert_eq!(pixels(&impasto_run(true, m, 3)), pixels(&impasto_run(true, m, 3)), "{m:?}");
+        }
+        assert_ne!(pixels(&impasto_run(true, Bristle, 3)), pixels(&impasto_run(true, Bristle, 4)));
+    }
+
+    /// It paints something (not the plain smudge), and only inside the stroke's area.
+    #[test]
+    fn impasto_paints_foreground_and_stays_in_the_stroke() {
+        use crate::impasto::ImpastoMode::*;
+        let plain = pixels(&impasto_run(false, Bristle, 3));
+        let imp = pixels(&impasto_run(true, Bristle, 3));
+        assert_ne!(plain, imp);
+        let s = impasto_run(true, Knife, 3);
+        // Far from the stroke (top-left corner row 2) is untouched blue; the stroke row is changed.
+        let far = s.rgba(2, 2);
+        assert!([0.1, 0.2, 0.9, 1.0].iter().zip(far).all(|(a, b)| (a - b).abs() < 0.01), "untouched blue (8-bit): {far:?}");
+        assert_ne!(s.rgba(40, 25), [0.1, 0.2, 0.9, 1.0]);
+    }
+
+    /// Without the owner edition's flag the Impasto mode is not installed: a plain smudge runs.
+    #[test]
+    fn impasto_does_nothing_when_signature_paint_is_off() {
+        let sm = Smudge::new(0.8, None, 20.0).with_impasto_if(false, impasto_params(crate::impasto::ImpastoMode::Knife, 1), [1.0, 0.0, 0.0]);
+        assert!(!sm.is_impasto());
+        use crate::impasto::ImpastoMode::Knife;
+        assert_eq!(pixels(&impasto_run(false, Knife, 1)), {
+            let mut s = Surface::new(PixelFormat::RGBA8);
+            s.fill_rect(Rect::new(0, 0, 90, 50), &[1.0, 1.0, 1.0, 1.0]);
+            s.fill_rect(Rect::new(0, 0, 45, 50), &[0.1, 0.2, 0.9, 1.0]);
+            let st = stroke(&[(15.0, 25.0), (75.0, 25.0)], 20.0, 0.8);
+            let mut plain = Smudge::new(0.8, None, 20.0).with_alpha(Some(3));
+            apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| plain.dab(w, fp)).unwrap();
+            pixels(&s)
+        });
+    }
+
+    /// Stage 2: with a thickness store the stroke records thickness and leaves the colour unshaded.
+    #[test]
+    fn impasto_records_thickness_and_keeps_the_colour_independent() {
+        use crate::impasto::{HeightStroke, ImpastoMode::*};
+        use std::sync::{Arc, Mutex};
+        let run = |thickness: f32| {
+            let store = Arc::new(Mutex::new(HeightStroke::new(thickness)));
+            let mut s = Surface::new(PixelFormat::RGBA8);
+            s.fill_rect(Rect::new(0, 0, 90, 50), &[1.0, 1.0, 1.0, 1.0]);
+            let st = stroke(&[(15.0, 25.0), (75.0, 25.0)], 20.0, 0.8);
+            let mut sm = Smudge::new(0.8, None, 20.0).with_alpha(Some(3)).with_impasto_if(true, impasto_params(Bristle, 3), [0.95, 0.85, 0.05]).with_paint_height(store.clone());
+            apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| sm.dab(w, fp)).unwrap();
+            drop(sm);
+            let hs = Arc::try_unwrap(store).ok().unwrap().into_inner().unwrap();
+            (pixels(&s), hs.commit(1.0, None))
+        };
+        let (thin_px, thin_h) = run(0.1);
+        let (thick_px, thick_h) = run(1.0);
+        assert_eq!(thin_px, thick_px, "thickness does not change the colour");
+        let total = |h: &Surface| (0..50).flat_map(|y| (10..80).map(move |x| (x, y))).map(|(x, y)| h.rgba(x, y)[0]).sum::<f32>();
+        assert!(total(&thick_h) > total(&thin_h) * 3.0, "thick {} thin {}", total(&thick_h), total(&thin_h));
+        assert_eq!(thick_h.rgba(2, 2)[0], 0.0, "no thickness away from the stroke");
+    }
+
+    /// Bristle and knife strokes leave different surface relief, from the same colour and path.
+    #[test]
+    fn bristle_and_knife_leave_different_thickness_textures() {
+        use crate::impasto::{HeightStroke, ImpastoMode::*};
+        use std::sync::{Arc, Mutex};
+        let col_profile = |mode| {
+            let store = Arc::new(Mutex::new(HeightStroke::new(0.8)));
+            let mut s = Surface::new(PixelFormat::RGBA8);
+            s.fill_rect(Rect::new(0, 0, 90, 50), &[1.0, 1.0, 1.0, 1.0]);
+            let st = stroke(&[(15.0, 25.0), (75.0, 25.0)], 20.0, 0.8);
+            let mut sm = Smudge::new(0.8, None, 20.0).with_alpha(Some(3)).with_impasto_if(true, impasto_params(mode, 3), [0.95, 0.85, 0.05]).with_paint_height(store.clone());
+            apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| sm.dab(w, fp)).unwrap();
+            drop(sm);
+            let h = Arc::try_unwrap(store).ok().unwrap().into_inner().unwrap().commit(1.0, None);
+            (18..33).map(|y| h.rgba(45, y)[0]).collect::<Vec<f32>>()
+        };
+        let spread = |v: &[f32]| v.iter().cloned().fold(0.0f32, f32::max) - v.iter().cloned().fold(1.0f32, f32::min);
+        let (bristle, knife) = (col_profile(Bristle), col_profile(Knife));
+        assert_ne!(bristle, knife);
+        assert!(spread(&bristle) > 0.0 && spread(&knife) > 0.0, "both raise paint");
+    }
+
+    /// Stage 1 behaviour is unchanged when no thickness store is attached.
+    #[test]
+    fn impasto_without_a_store_still_bakes_the_relief_as_in_stage_1() {
+        use crate::impasto::ImpastoMode::Bristle;
+        assert!(impasto_run(true, Bristle, 3).rgba(40, 25) != [0.1, 0.2, 0.9, 1.0]);
     }
 
     /// A region without channels is left alone: the carry buffers would be chunked by zero.

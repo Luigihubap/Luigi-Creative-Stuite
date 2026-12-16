@@ -132,7 +132,7 @@ pub(crate) fn dab_params(app: &LabsGraphicsApp, tool: Tool) -> Option<(&'static 
         Tool::Sharpen => ("paint.sharpen", json!({"strength": o.strength, "protectDetail": o.protect_detail, "sampleAllLayers": o.sample_all.sharpen})),
         Tool::Smudge => (
             "paint.smudge",
-            json!({"strength": o.strength, "fingerPainting": o.finger_painting, "bristles": o.bristles, "sampleAllLayers": o.sample_all.smudge, "mode": o.smudge_mode.label()}),
+            json!({"strength": o.strength, "fingerPainting": o.finger_painting, "bristles": o.bristles, "sampleAllLayers": o.sample_all.smudge, "mode": o.smudge_mode.label(), "impasto": o.impasto_mode, "colorLoad": o.impasto_load, "texture": o.impasto_texture, "colorVariation": o.impasto_variation, "impastoFollow": o.impasto_follow, "impastoAngle": o.impasto_angle, "paintThickness": o.paint_thickness}),
         ),
         Tool::Dodge | Tool::Burn => (
             if tool == Tool::Dodge { "paint.dodge" } else { "paint.burn" },

@@ -585,3 +585,22 @@ fn planning_reads_cached_rows_instead_of_rebuilding_them() {
         assert!(rows.as_ref() == Some(&planted), "{}: the plan rebuilt rows the cache held", a.label());
     }
 }
+
+/// Stage 2: paint thickness is lit by the CPU compositor, so a document with it is refused by
+/// the GPU planner (and composited on the CPU), while the same document without thickness
+/// stays on the GPU.
+#[test]
+fn paint_thickness_falls_back_to_the_cpu_and_plain_layers_stay_on_the_gpu() {
+    let mut d = Document::with_background("t", Size::new(8, 8), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    let mut l = Layer::raster("paint", d.pixel_format());
+    l.surface_mut().unwrap().fill_rect(labsgraphics_geom::Rect::new(0, 0, 4, 4), &[1.0, 0.0, 0.0, 1.0]);
+    d.layers.push(l);
+    assert!(plan(&d).is_ok(), "a layer without thickness stays on the GPU");
+    let mut h = labsgraphics_raster::Surface::new(labsgraphics_doc::paint_height_format());
+    h.fill_rect(labsgraphics_geom::Rect::new(1, 1, 3, 3), &[0.7]);
+    d.layers[1].paint_height = Some(h);
+    let error = plan(&d).unwrap_err();
+    assert!(error.0.contains("paint thickness") && error.0.contains("CPU"), "{}", error.0);
+    d.layers[1].paint_height = None;
+    assert!(plan(&d).is_ok(), "removing the thickness returns the layer to the GPU");
+}

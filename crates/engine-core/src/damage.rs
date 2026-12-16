@@ -170,6 +170,7 @@ fn layer_pixels_cmp(a: &Layer, b: &Layer, surf: SurfaceCmp) -> bool {
         advanced,
         video: _,
         xmp: _,
+        paint_height,
     } = a;
     *id == b.id
         && *visible == b.visible
@@ -186,6 +187,12 @@ fn layer_pixels_cmp(a: &Layer, b: &Layer, surf: SurfaceCmp) -> bool {
         && match (fill_cache, &b.fill_cache) {
             (None, None) => true,
             (Some(x), Some(y)) => x.fill == y.fill,
+            _ => false,
+        }
+        // Paint thickness is lit from its neighbours, so a changed tile damages one pixel beyond it.
+        && match (paint_height, &b.paint_height) {
+            (None, None) => true,
+            (Some(x), Some(y)) => surf(x, y, 1.0),
             _ => false,
         }
         && match (content, &b.content) {
@@ -233,6 +240,8 @@ fn doc_pixels_equal(a: &Document, b: &Document) -> bool {
         selection: _,
         metadata: _,
         global_light,
+        // Lights every layer's paint thickness, so a change recomposites everything.
+        paint_light,
         paths: _,
         work_path: _,
         clipping_path: _,
@@ -263,6 +272,7 @@ fn doc_pixels_equal(a: &Document, b: &Document) -> bool {
         && channels.len() == b.channels.len()
         && channels.iter().zip(&b.channels).all(|(x, y)| alpha_channels_equal(x, y))
         && *global_light == b.global_light
+        && *paint_light == b.paint_light
         && match (quick_mask, &b.quick_mask) {
             (None, None) => true,
             (Some(x), Some(y)) => alpha_channels_equal(x, y),
@@ -384,6 +394,8 @@ pub fn selection_only_change(a: &Document, b: &Document) -> bool {
         selection: _,
         metadata,
         global_light: _,
+        // Compared with the pixels (`doc_pixels_equal`).
+        paint_light: _,
         paths,
         work_path,
         clipping_path,

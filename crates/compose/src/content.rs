@@ -66,6 +66,10 @@ pub(crate) fn render_content_with<A: BufferAlloc>(layer: &Layer, rect: Rect, cx:
             None => alloc.filled(rect, [0.0; 4])?,
         },
     };
+    // Stage 2: the paint's relief is lit over the colour as stored (before the mask scales alpha).
+    if let Some(relief) = super::paint_relief::Relief::of(layer, rect, cx) {
+        relief.light_rows(&mut buf.px, rect.width() as usize);
+    }
     if let Some(m) = mask_vals(layer, rect, cx) {
         for (p, k) in buf.px.iter_mut().zip(&m) {
             p[3] *= k;

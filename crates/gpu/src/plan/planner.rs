@@ -364,6 +364,10 @@ impl<'a> Planner<'a> {
             return Err(Unsupported("too many nested layers to plan for the GPU (composited on the CPU)".into()));
         }
         self.check_advanced(layer, clipped)?;
+        // Paint thickness is lit by the CPU compositor (`compose::paint_relief`): no GPU kernel for it.
+        if layer.paint_height.is_some() && matches!(layer.content, LayerContent::Raster(_)) {
+            return Err(Unsupported(format!("paint thickness on `{}` (composited on the CPU)", layer.name)));
+        }
         self.restricted(layer, backdrop, |s, b| s.layer_any(layer, clipped, b))
     }
 

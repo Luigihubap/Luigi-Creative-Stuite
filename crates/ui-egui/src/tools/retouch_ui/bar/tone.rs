@@ -15,6 +15,7 @@ use super::heal::{check, choose, string_entries};
 use crate::LabsGraphicsApp;
 use crate::option_cells::number;
 use crate::state::Tool;
+use serde_json::json;
 
 /// The Smudge tool's Painting Modes in the reference application's order (#12959), a separator between its groups.
 fn smudge_modes() -> Vec<Entry<BlendMode>> {
@@ -169,6 +170,7 @@ pub(super) fn blur_sharpen_smudge(ui: &mut egui::Ui, app: &mut LabsGraphicsApp, 
         check(ui, tl!("Finger Painting"), bind_tracked!(app.ui.tool_options => finger_painting), true, None);
         if labsgraphics_paint::SIGNATURE_PAINT {
             let _ = number(tl!("Bristles"), bind_tracked!(app.ui.tool_options => bristles), 0.0..=100.0).whole().unit("%").show(ui);
+            impasto_controls(ui, app);
         }
         smudge_pressure_size(ui, app);
     }
@@ -221,3 +223,55 @@ pub(super) fn color_replacement(ui: &mut egui::Ui, app: &mut LabsGraphicsApp) ->
 #[cfg(test)]
 #[path = "../../../sharpen_bar_angle_tests.rs"]
 mod sharpen_bar_angle_tests;
+
+/// Owner edition: the Impasto Mix mode of Smudge. Picking a look loads its starting values (Strength,
+/// Color Load, Texture, Color Variation); each can then be changed.
+fn impasto_controls(ui: &mut egui::Ui, app: &mut LabsGraphicsApp) {
+    let modes = string_entries(&[
+        ("off", tl!("Impasto: Off")),
+        ("knife", tl!("Knife Impasto")),
+        ("bristle", tl!("Bristle Impasto")),
+        ("dryBristle", tl!("Dry Bristle")),
+        ("softBlend", tl!("Soft Blend")),
+    ]);
+    let before = app.ui.tool_options.impasto_mode.clone();
+    choose(ui, tl!("Impasto Mix"), bind_tracked!(app.ui.tool_options => impasto_mode), &modes, true, Some(tl!("Paint that carries, mixes like pigment and leaves a textured mark")));
+    if app.ui.tool_options.impasto_mode != before
+        && let Some(mode) = labsgraphics_paint::impasto::ImpastoMode::parse(&app.ui.tool_options.impasto_mode)
+    {
+        let p = mode.preset();
+        let o = &mut app.ui.tool_options;
+        o.strength = p.strength;
+        o.impasto_load = p.load;
+        o.impasto_texture = p.texture;
+        o.impasto_variation = p.variation;
+    }
+    if app.ui.tool_options.impasto_mode == "off" {
+        return;
+    }
+    let _ = number(tl!("Color Load"), bind_tracked!(app.ui.tool_options => impasto_load), 0.0..=100.0).whole().unit("%").show(ui);
+    let _ = number(tl!("Texture"), bind_tracked!(app.ui.tool_options => impasto_texture), 0.0..=100.0).whole().unit("%").show(ui);
+    let _ = number(tl!("Color Variation"), bind_tracked!(app.ui.tool_options => impasto_variation), 0.0..=100.0).whole().unit("%").show(ui);
+    check(ui, tl!("Follow Stroke"), bind_tracked!(app.ui.tool_options => impasto_follow), true, Some(tl!("The tip turns with the stroke direction")));
+    if !app.ui.tool_options.impasto_follow {
+        let _ = number(tl!("Direction"), bind_tracked!(app.ui.tool_options => impasto_angle), -180.0..=180.0).whole().unit("°").show(ui);
+    }
+    // Stage 2: how thick the paint is laid (kept in the layer's height map, apart from its colour)
+    // and how the document lights that thickness.
+    let _ = number(tl!("Paint Thickness"), bind_tracked!(app.ui.tool_options => paint_thickness), 0.0..=100.0).whole().unit("%").show(ui);
+    let doc_light = app.session.active().map(|d| d.doc.paint_light);
+    if let Some(l) = doc_light {
+        let o = &mut app.ui.tool_options;
+        (o.light_azimuth, o.light_elevation, o.light_relief) = (l.azimuth, l.elevation, l.relief);
+    }
+    let _ = number(tl!("Light Direction"), bind_tracked!(app.ui.tool_options => light_azimuth), 0.0..=360.0).whole().unit("°").show(ui);
+    let _ = number(tl!("Light Height"), bind_tracked!(app.ui.tool_options => light_elevation), 5.0..=90.0).whole().unit("°").show(ui);
+    let _ = number(tl!("Relief"), bind_tracked!(app.ui.tool_options => light_relief), 0.0..=400.0).whole().unit("%").show(ui);
+    if let Some(l) = doc_light {
+        let o = &app.ui.tool_options;
+        let want = (o.light_azimuth, o.light_elevation, o.light_relief);
+        if want != (l.azimuth, l.elevation, l.relief) {
+            let _ = app.run("paint.setPaintLighting", json!({"azimuth": want.0, "elevation": want.1, "relief": want.2}));
+        }
+    }
+}

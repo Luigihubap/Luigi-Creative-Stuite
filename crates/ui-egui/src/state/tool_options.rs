@@ -135,6 +135,20 @@ pub struct ToolOptions {
     pub finger_painting: bool,
     /// Smudge bristles %, 0..100: streaky, bristle-like drag along the stroke (0 = soft blur).
     pub bristles: f32,
+    /// Smudge › Impasto Mix (owner edition): off | knife | bristle | dryBristle | softBlend.
+    pub impasto_mode: String,
+    /// Impasto Mix: Color Load, Texture Intensity and Color Variation, all %; Direction follows the stroke or is fixed.
+    pub impasto_load: f32,
+    pub impasto_texture: f32,
+    pub impasto_variation: f32,
+    pub impasto_follow: bool,
+    pub impasto_angle: f32,
+    /// Stage 2: Impasto Mix Paint Thickness (%), and a mirror of the document's Paint Lighting
+    /// (azimuth °, elevation °, relief %) the options bar edits; the document is the truth.
+    pub paint_thickness: f32,
+    pub light_azimuth: f32,
+    pub light_elevation: f32,
+    pub light_relief: f32,
     /// Smudge › Mode (#12959): Normal, Darken, Lighten, Hue, Saturation, Color or Luminosity.
     pub smudge_mode: labsgraphics_color::BlendMode,
     /// Quick Selection enhance edge.
@@ -524,6 +538,16 @@ impl Default for ToolOptions {
             protect_detail: true,
             finger_painting: false,
             bristles: 40.0,
+            impasto_mode: "off".into(),
+            impasto_load: 55.0,
+            impasto_texture: 80.0,
+            impasto_variation: 40.0,
+            impasto_follow: true,
+            impasto_angle: 0.0,
+            paint_thickness: 60.0,
+            light_azimuth: 135.0,
+            light_elevation: 50.0,
+            light_relief: 100.0,
             smudge_mode: labsgraphics_color::BlendMode::Normal,
             enhance_edge: false,
             vector_mode: VectorMode::Path,

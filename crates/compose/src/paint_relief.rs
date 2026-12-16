@@ -1,0 +1,46 @@
+//! Stage 2 (paint thickness): lights a raster layer's paint relief when the canvas is drawn.
+//!
+//! The layer's colour is read as it is stored and only then shaded from its thickness
+//! (`Layer::paint_height`) with the document's [`labsgraphics_doc::PaintLight`], so the stored
+//! colour is never altered and changing the light or the relief changes nothing but the view.
+
+use super::ctx::Ctx;
+use super::{Layer, LayerContent, Rect};
+use labsgraphics_paint::impasto::{Lighting, light_region, light_row};
+
+/// The thickness over one render rectangle, read once and lit row by row.
+pub(crate) struct Relief {
+    /// The thickness over the rectangle grown by 1 px on every side (the slope needs neighbours).
+    heights: Vec<f32>,
+    light: Lighting,
+}
+
+impl Relief {
+    /// The relief of `layer` over `rect`: `None` for a layer without thickness there (the common
+    /// case, which costs a field check), for a flat light, or when no thickness lies in `rect`.
+    pub(crate) fn of(layer: &Layer, rect: Rect, cx: &Ctx) -> Option<Relief> {
+        let height = layer.paint_height.as_ref()?;
+        if !matches!(layer.content, LayerContent::Raster(_)) || rect.is_empty() {
+            return None;
+        }
+        let light = cx.doc.map_or_else(labsgraphics_doc::PaintLight::default, |d| d.paint_light.clamped());
+        let light = Lighting { azimuth_deg: light.azimuth, elevation_deg: light.elevation, relief: light.relief / 100.0 };
+        let grown = rect.inflate(1);
+        if light.relief <= 0.0 || !height.has_tiles_in(grown) {
+            return None;
+        }
+        let mut heights = Vec::new();
+        height.read_region_into(grown, &mut heights);
+        Some(Relief { heights, light })
+    }
+
+    /// Light every row of `px` (the layer's straight RGBA over the rectangle, `w` wide).
+    pub(crate) fn light_rows(&self, px: &mut [[f32; 4]], w: usize) {
+        light_region(px, w, &self.heights, &self.light);
+    }
+
+    /// Light row `y` (0-based from the rectangle's top) of the layer's straight RGBA.
+    pub(crate) fn light_row(&self, row: &mut [[f32; 4]], y: usize) {
+        light_row(row, y, &self.heights, &self.light);
+    }
+}

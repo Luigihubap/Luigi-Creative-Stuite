@@ -2,7 +2,7 @@ use super::sampling::{AllLayers, sample_all_layers};
 use super::{
     BlendMode, BrushSettings, Document, EngineError, Footprint, IndexedParallelIterator, LayerId, ParallelIterator, ParallelSliceMut, PixelFormat, Rect,
     Region, Result, Session, Smudge, Stroke, StrokePoint, Surface, ToneRange, Value, alpha_index, apply_dab_stroke, bad, damage_json, dodge_burn, flag,
-    from_rgba_into, has_pixel_layer, json, local_blur, local_sharpen, num, parse_blend, parse_brush, run_stroke, sponge, string, to_rgba,
+    from_rgba_into, has_pixel_layer, json, local_blur, local_sharpen, num, parse_blend, parse_brush, run_stroke_with, sponge, string, to_rgba,
 };
 use labsgraphics_algo::retouch::{luma, single_channel_midtones, sponge_rgb, tone_curve};
 use labsgraphics_color::{ColorMode, SampleType};
@@ -246,7 +246,7 @@ pub(super) enum DabTool {
     Tone { burn: bool, range: ToneRange, exposure: f32, protect: bool, single: bool },
     Sponge { saturate: bool, vibrance: bool },
     Focus { sharpen: bool, strength: f32, protect: bool, sigma: f32 },
-    Smudge { strength: f32, finger: Option<[f32; 4]>, max_size: f32, mode: BlendMode, bristles: f32 },
+    Smudge { strength: f32, finger: Option<[f32; 4]>, max_size: f32, mode: BlendMode, bristles: f32, impasto: Option<(labsgraphics_paint::impasto::ImpastoParams, [f32; 3])>, thickness: Option<f32> },
 }
 
 /// `paint.smudge`'s `mode` (#12959): the options bar's seven Painting Modes, Normal when absent.
@@ -259,6 +259,9 @@ fn smudge_mode(p: &Value, cmd: &str) -> Result<BlendMode> {
         bad(cmd, format!("unknown mode `{given}` (normal|darken|lighten|hue|saturation|color|luminosity)"))
     })
 }
+
+/// Where an Impasto Mix stroke records paint thickness while its dabs run (Stage 2).
+pub(super) type PaintStore = std::sync::Arc<std::sync::Mutex<labsgraphics_paint::impasto::HeightStroke>>;
 
 /// One dab's edit of the working copy.
 pub(crate) type DabEffect = Box<dyn FnMut(&mut Region, &Footprint) + Send>;
@@ -334,7 +337,32 @@ impl DabTool {
                 let finger = flag(p, "fingerPainting", false).then_some(s.tools.foreground);
                 let strength = num(p, "strength", 50.0).clamp(1.0, 100.0) / 100.0;
                 let bristles = num(p, "bristles", 0.0).clamp(0.0, 100.0) / 100.0;
-                (Self::Smudge { strength, finger, max_size: stroke.brush.size, mode: smudge_mode(p, cmd)?, bristles }, "Smudge Tool")
+                // Owner edition: the Impasto Mix mode (`impasto`: knife|bristle|dryBristle|softBlend). The seed
+                // comes from the stroke's first point, so a live preview and its commit paint the same marks.
+                let impasto = if labsgraphics_paint::SIGNATURE_PAINT {
+                    p.get("impasto").and_then(Value::as_str).and_then(labsgraphics_paint::impasto::ImpastoMode::parse).map(|mode| {
+                        let first = stroke.points.first().map_or((0.0, 0.0), |q| (q.x, q.y));
+                        let seed = ((first.0 * 7.0).round() as i64).wrapping_mul(31).wrapping_add((first.1 * 13.0).round() as i64) as u32;
+                        let angle = (!flag(p, "impastoFollow", true)).then(|| (num(p, "impastoAngle", 0.0) as f32).to_radians());
+                        let params = labsgraphics_paint::impasto::ImpastoParams {
+                            mode,
+                            load: num(p, "colorLoad", 60.0).clamp(0.0, 100.0) / 100.0,
+                            texture: num(p, "texture", 60.0).clamp(0.0, 100.0) / 100.0,
+                            variation: num(p, "colorVariation", 0.0).clamp(0.0, 100.0) / 100.0,
+                            angle,
+                            seed,
+                        };
+                        let fg = s.tools.foreground;
+                        (params, [fg[0], fg[1], fg[2]])
+                    })
+                } else {
+                    None
+                };
+                // Stage 2: Impasto Mix on the layer's own pixels records paint thickness (0..100, default 60)
+                // beside the colour; on a mask or channel it keeps Stage 1's look.
+                let on_pixels = p.get("target").is_none_or(|t| t.as_str() == Some("pixels"));
+                let thickness = (impasto.is_some() && on_pixels).then(|| num(p, "paintThickness", 60.0).clamp(0.0, 100.0) / 100.0);
+                (Self::Smudge { strength, finger, max_size: stroke.brush.size, mode: smudge_mode(p, cmd)?, bristles, impasto, thickness }, "Smudge Tool")
             }
             o => return Err(bad(o, "not a sequential-dab tool")),
         })
@@ -351,8 +379,22 @@ impl DabTool {
         }
     }
 
+    /// Stage 2: how thick Impasto Mix paint is laid down (0..1), when its thickness is recorded
+    /// beside the colour (see [`Self::effect_with`]); `None` for every other tool or target.
+    pub(super) fn paint_thickness(&self) -> Option<f32> {
+        match self {
+            Self::Smudge { thickness, .. } => *thickness,
+            _ => None,
+        }
+    }
+
     /// The per-dab effect on a working copy in `fmt`, for a brush of `spacing`.
     pub(super) fn effect(&self, fmt: PixelFormat, spacing: f32) -> DabEffect {
+        self.effect_with(fmt, spacing, None)
+    }
+
+    /// [`Self::effect`] with a store the Impasto Mix smudge records paint thickness in.
+    pub(super) fn effect_with(&self, fmt: PixelFormat, spacing: f32, store: Option<PaintStore>) -> DabEffect {
         let sp = spacing;
         match self.clone() {
             // An 8-bit Grayscale document or layer mask has its own default curve in the reference
@@ -424,13 +466,20 @@ impl DabTool {
                     });
                 })
             }
-            Self::Smudge { strength, finger, max_size, mode, bristles } => {
+            Self::Smudge { strength, finger, max_size, mode, bristles, impasto, thickness: _ } => {
                 let finger_px = finger.map(|fg| labsgraphics_raster::from_rgba(&fmt, fg));
                 // The Mode was measured in 8-bit RGB (#12959); other colour modes and depths smudge as Normal.
                 let measured = fmt.mode == labsgraphics_color::ColorMode::Rgb && fmt.sample == labsgraphics_color::SampleType::U8;
                 let mode = if measured { mode } else { BlendMode::Normal };
                 // Premultiplied mixing: transparent pixels carry no colour, so no dark fringes.
                 let mut sm = Smudge::new(strength, finger_px, max_size).with_alpha(alpha_index(&fmt)).with_mode(mode).with_bristles(bristles);
+                // Impasto Mix paints RGB documents only; other colour modes keep the plain smudge.
+                if let (Some((params, fg)), true) = (impasto, fmt.mode == labsgraphics_color::ColorMode::Rgb) {
+                    sm = sm.with_impasto(params, fg);
+                    if let Some(store) = store {
+                        sm = sm.with_paint_height(store);
+                    }
+                }
                 Box::new(move |work, fp| sm.dab(work, fp))
             }
         }
@@ -466,24 +515,51 @@ pub(super) fn dab_cmd(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
     let (stroke, id) = parse_brush(s, p, cmd)?;
     let (tool, label) = DabTool::parse(s, cmd, p, &stroke)?;
     let all = matches!(tool, DabTool::Focus { .. } | DabTool::Smudge { .. }) && sample_all_layers(p);
+    // Stage 2: an Impasto Mix stroke records paint thickness in the layer's own height map, in the
+    // same history step as its colour.
+    let store: Option<PaintStore> = tool.paint_thickness().map(|t| std::sync::Arc::new(std::sync::Mutex::new(labsgraphics_paint::impasto::HeightStroke::new(t))));
+    let opacity = stroke.brush.opacity;
     // The live stroke the canvas already drew for exactly this commit (`LiveDab::into_commit`):
-    // take its pixels instead of running every dab again (the hitch on release).
-    let live = s.live_commit.take().filter(|l| l.matches(s, cmd, p, &stroke.points));
+    // take its pixels instead of running every dab again (the hitch on release). Not for a stroke
+    // that records thickness: the live preview doesn't, so its dabs run again here.
+    let live = s.live_commit.take().filter(|l| store.is_none() && l.matches(s, cmd, p, &stroke.points));
     let from_live = live.is_some();
-    let dmg = run_stroke(s, label, id, p, |pre, surf, sel, lock| {
-        if let Some(l) = live {
-            *surf = l.surface;
-            return Ok(l.bounds);
-        }
-        let fmt = surf.format();
-        let mut effect = tool.effect(fmt, stroke.brush.spacing);
-        let mut sampler = all.then(|| AllLayers::new(pre, fmt));
-        apply_dab_stroke(surf, &stroke, sel, lock, tool.neighborhood().halo(), |work, fp| match &mut sampler {
-            Some(all) => all.dab(work, fp, |w, f| effect(w, f)),
-            None => effect(work, fp),
-        })
-        .map_err(|e| bad(cmd, e.to_string()))
-    })?;
+    let dmg = run_stroke_with(
+        s,
+        label,
+        id,
+        p,
+        |pre, surf, sel, lock| {
+            if let Some(l) = live {
+                *surf = l.surface;
+                return Ok(l.bounds);
+            }
+            let fmt = surf.format();
+            if let (Some(st), Some(layer)) = (&store, id.and_then(|i| pre.layer(i))) {
+                st.lock().unwrap_or_else(std::sync::PoisonError::into_inner).set_base(layer.paint_height.clone());
+            }
+            let mut effect = tool.effect_with(fmt, stroke.brush.spacing, store.clone());
+            let mut sampler = all.then(|| AllLayers::new(pre, fmt));
+            apply_dab_stroke(surf, &stroke, sel, lock, tool.neighborhood().halo(), |work, fp| match &mut sampler {
+                Some(all) => all.dab(work, fp, |w, f| effect(w, f)),
+                None => effect(work, fp),
+            })
+            .map_err(|e| bad(cmd, e.to_string()))
+        },
+        |doc, _damage| {
+            // The thickness the dabs recorded, mixed in at the stroke's opacity and selection like
+            // the colour. Only a layer that can show it (raster pixels) keeps it.
+            let (Some(st), Some(layer_id)) = (&store, id) else { return };
+            let hs = std::mem::replace(&mut *st.lock().unwrap_or_else(std::sync::PoisonError::into_inner), labsgraphics_paint::impasto::HeightStroke::new(0.0));
+            if hs.is_empty() {
+                return;
+            }
+            let selection = doc.selection.clone();
+            if let Some(layer) = doc.layer_mut(layer_id).filter(|l| matches!(l.content, labsgraphics_doc::LayerContent::Raster(_))) {
+                layer.paint_height = Some(hs.commit(opacity, selection.as_ref()));
+            }
+        },
+    )?;
     let mut r = json!({ "damage": damage_json(dmg) });
     if from_live {
         r["fromLive"] = json!(true);

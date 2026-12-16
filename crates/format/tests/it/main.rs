@@ -10,6 +10,7 @@ mod directory_symlinks;
 mod float_roundtrip;
 mod frame_stroke;
 mod layer_labels;
+mod paint_thickness_roundtrip;
 mod roundtrip;
 mod scratch_retry;
 mod smart_contents;

@@ -233,6 +233,7 @@ fn layer_m(l: &Layer, sink: &mut dyn Sink) -> LayerM {
         advanced: l.advanced,
         video: l.video.as_ref().map(|v| video_m(v, sink)),
         xmp: l.xmp.as_deref().map(str::to_string),
+        paint_height: l.paint_height.as_ref().map(|h| surface_m(h, sink)),
     }
 }
 
@@ -268,6 +269,7 @@ pub(crate) fn doc_m(d: &Document, sink: &mut dyn Sink) -> Result<DocM> {
             psd_global_blocks: d.metadata.psd_global_blocks.iter().map(|(s, k, b)| (hex(s), hex(k), sink.blob(b))).collect(),
         },
         global_light: d.global_light,
+        paint_light: (!d.paint_light.is_default()).then_some(d.paint_light),
         paths: d.paths.iter().map(|p| NamedPathM { name: p.name.clone(), path: p.path.clone(), psd_raw: opt_blob(&p.psd_raw, sink) }).collect(),
         work_path: d.work_path.clone(),
         clipping_path: d.clipping_path.clone(),
@@ -621,6 +623,9 @@ impl Loader<'_> {
             advanced: m.advanced,
             video: m.video.as_ref().map(|v| self.video(v)).transpose()?,
             xmp: m.xmp.as_deref().map(Arc::from),
+            // Optional side data: a height map that is damaged or not a gray 16-bit surface is
+            // dropped (the layer opens without relief) rather than failing the open.
+            paint_height: m.paint_height.as_ref().and_then(|h| self.surface(h).ok()).filter(|h| h.format() == labsgraphics_doc::paint_height_format()),
         })
     }
 
@@ -730,6 +735,7 @@ impl Loader<'_> {
             selection: self.opt_surface(&m.selection)?,
             metadata: md,
             global_light: m.global_light,
+            paint_light: m.paint_light.map_or_else(labsgraphics_doc::PaintLight::default, labsgraphics_doc::PaintLight::clamped),
             paths,
             work_path: m.work_path.clone(),
             clipping_path: m.clipping_path.clone(),

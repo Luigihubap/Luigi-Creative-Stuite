@@ -41,6 +41,9 @@ pub struct DocM {
     pub selection: Option<SurfaceM>,
     pub metadata: MetadataM,
     pub global_light: GlobalLight,
+    /// Stage 2 lighting of the paint thickness; missing in older files and when it is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint_light: Option<labsgraphics_doc::PaintLight>,
     /// Saved paths (Paths panel).
     #[serde(default)]
     pub paths: Vec<NamedPathM>,
@@ -244,6 +247,9 @@ pub struct LayerM {
     /// The layer's own XMP packet (missing in older files = none).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub xmp: Option<String>,
+    /// Stage 2 paint thickness of a raster layer (gray 16-bit); missing in older files = none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paint_height: Option<SurfaceM>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

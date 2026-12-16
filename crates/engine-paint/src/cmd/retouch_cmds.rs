@@ -123,6 +123,29 @@ fn targets_pixels(p: &Value) -> bool {
 fn num(p: &Value, k: &str, d: f32) -> f32 {
     p.get(k).and_then(Value::as_f64).map_or(d, |v| v as f32)
 }
+fn has_document(s: &Session) -> std::result::Result<(), String> {
+    s.active().map(|_| ()).ok_or_else(|| "no document open".into())
+}
+
+/// Stage 2: how the paint thickness (height map) is lit. Only the view changes: no pixel, colour
+/// or thickness is touched, and the change is its own history step.
+fn set_paint_lighting(s: &mut Session, p: &Value) -> Result<Value> {
+    let cur = s.active().map(|d| d.doc.paint_light).ok_or_else(|| bad("paint.setPaintLighting", "no document open"))?;
+    for k in ["azimuth", "elevation", "relief"] {
+        if let Some(v) = p.get(k)
+            && !v.as_f64().is_some_and(f64::is_finite)
+        {
+            return Err(bad("paint.setPaintLighting", format!("{k} must be a number")));
+        }
+    }
+    let light = labsgraphics_doc::PaintLight { azimuth: num(p, "azimuth", cur.azimuth), elevation: num(p, "elevation", cur.elevation), relief: num(p, "relief", cur.relief) }.clamped();
+    s.edit("Paint Lighting", |doc, _| {
+        doc.paint_light = light;
+        Ok(())
+    })?;
+    Ok(json!({"azimuth": light.azimuth, "elevation": light.elevation, "relief": light.relief}))
+}
+
 fn flag(p: &Value, k: &str, d: bool) -> bool {
     p.get(k).and_then(Value::as_bool).unwrap_or(d)
 }
@@ -220,12 +243,27 @@ fn run_stroke(
     p: &Value,
     f: impl FnOnce(&Document, &mut Surface, Option<&Surface>, bool) -> Result<Rect>,
 ) -> Result<Rect> {
+    run_stroke_with(s, label, id, p, f, |_, _| {})
+}
+
+/// [`run_stroke`] plus `after`, which edits the document (not just the target surface) in the same
+/// history step once the stroke has run: Impasto Mix writes the layer's paint thickness there.
+fn run_stroke_with(
+    s: &mut Session,
+    label: &str,
+    id: Option<LayerId>,
+    p: &Value,
+    f: impl FnOnce(&Document, &mut Surface, Option<&Surface>, bool) -> Result<Rect>,
+    after: impl FnOnce(&mut Document, Rect),
+) -> Result<Rect> {
     let dmg = s.edit(label, |doc, _| {
         let pre = doc.clone();
         let (surf, lock) = crate::channel_cmds::target_surface(doc, id, p)?;
         // No prune: retouching only rewrites pixels inside the stroke, and scanning every tile of a
         // large layer would dominate the cost of a dab.
-        f(&pre, surf, pre.selection.as_ref(), lock)
+        let dmg = f(&pre, surf, pre.selection.as_ref(), lock)?;
+        after(doc, dmg);
+        Ok(dmg)
     })?;
     s.hint_damage(dmg);
     Ok(dmg)
@@ -427,12 +465,22 @@ pub fn specs() -> Vec<CommandSpec> {
             journal: true,
         },
         CommandSpec {
+            id: "paint.setPaintLighting",
+            label: "Paint Lighting",
+            menu: &[],
+            shortcut: None,
+            params: r#"{"azimuth":0..360 degrees=135 (where the light comes from, anticlockwise from the right),"elevation":5..90 degrees=50 (light height; 90 = straight on, no relief),"relief":0..400 %=100 (how deep the paint thickness looks; 0 = flat)}"#,
+            enabled: has_document,
+            run: set_paint_lighting,
+            journal: true,
+        },
+        CommandSpec {
             id: "paint.smudge",
             label: "Smudge",
             menu: &[],
             shortcut: None,
             params: brush_params!(
-                r#","strength":1..100=50,"fingerPainting":bool=false (starts with the foreground colour),"sampleAllLayers":bool=false,"mode":"normal|darken|lighten|hue|saturation|color|luminosity"="normal" (how the smudged colour replaces the pixel; 8-bit RGB, else Normal),"bristles":0..100=0 (streaky, bristle-like drag along the stroke)"#
+                r#","strength":1..100=50,"fingerPainting":bool=false (starts with the foreground colour),"sampleAllLayers":bool=false,"mode":"normal|darken|lighten|hue|saturation|color|luminosity"="normal" (how the smudged colour replaces the pixel; 8-bit RGB, else Normal),"bristles":0..100=0 (streaky, bristle-like drag along the stroke),"impasto":"knife|bristle|dryBristle|softBlend"? (owner edition: Impasto Mix, paint that carries, mixes like pigment and leaves a textured mark; with "colorLoad":0..100=60,"texture":0..100=60,"colorVariation":0..100=0,"impastoFollow":bool=true,"impastoAngle":degrees,"paintThickness":0..100=60 (Impasto Mix: how thick the paint is laid, recorded in the layer's height map apart from its colour))"#
             ),
             enabled: has_pixel_layer,
             run: |s, p| dab_cmd(s, p, "paint.smudge"),

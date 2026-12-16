@@ -369,9 +369,13 @@ pub(crate) fn composite_pixel_layer(layer: &Layer, surf: &Surface, backdrop: &mu
     let mv = mask_vals(layer, rect, cx);
     let gamma = text_gamma(layer);
     let mut row = vec![[0.0f32; 4]; w];
+    let relief = super::paint_relief::Relief::of(layer, rect, cx);
     for (ry, dst) in backdrop.px.chunks_exact_mut(w).enumerate() {
         let y = rect.y0 + ry as i32;
         surf.read_rgba_into(Rect::new(rect.x0, y, rect.x1, y + 1), &mut row);
+        if let Some(r) = &relief {
+            r.light_row(&mut row, ry);
+        }
         if let Some(m) = mv.as_ref().and_then(|m| m.get(ry * w..(ry + 1) * w)) {
             for (p, k) in row.iter_mut().zip(m) {
                 p[3] *= k;
@@ -552,6 +556,9 @@ fn composite_layer_plain_with<A: BufferAlloc>(
         && backdrop.px.iter().all(|p| p[3] <= 0.0)
     {
         s.read_rgba_into(rect, &mut backdrop.px);
+        if let Some(relief) = super::paint_relief::Relief::of(layer, rect, cx) {
+            relief.light_rows(&mut backdrop.px, rect.width() as usize);
+        }
         for p in &mut backdrop.px {
             if p[3] <= 0.0 {
                 *p = [0.0; 4];

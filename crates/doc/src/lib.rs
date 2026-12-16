@@ -18,6 +18,7 @@ pub mod frame;
 pub mod import_conversion;
 pub mod layer_tree;
 pub mod mode;
+pub mod paint_light;
 pub mod pattern;
 pub mod slices;
 pub mod text;
@@ -40,6 +41,7 @@ pub use effects::{
 };
 pub use frame::Frame;
 pub use mode::{ColorIndices, ColorTable, Duotone, DuotoneInk, StackMode};
+pub use paint_light::{PaintLight, paint_height_format};
 pub use pattern::Pattern;
 pub use labsgraphics_color::{BlendMode, Color, ColorMode, PixelFormat, SampleType};
 pub use labsgraphics_geom::{Affine, Rect, Size};
@@ -742,6 +744,12 @@ pub struct Layer {
     /// embedding apps keep data about the layer under their own namespaces. Copied by
     /// [`Layer::duplicate`], as in Photoshop. PSD `shmd` › `cust` › `layerXMP`.
     pub xmp: Option<Arc<str>>,
+    /// Stage 2 (paint thickness): how thick the paint is at each pixel of a raster layer, one gray
+    /// 16-bit sample (0 = bare canvas, 1 = thickest), kept apart from the colour so the colour is
+    /// never altered by it. Lit by [`PaintLight`] when the canvas is drawn. `None` = no relief
+    /// (every layer of an older document). Copied with the layer, so duplicates, history and saves
+    /// carry it.
+    pub paint_height: Option<Surface>,
 }
 
 impl Layer {
@@ -777,6 +785,7 @@ impl Layer {
             advanced: AdvancedBlending::default(),
             video: None,
             xmp: None,
+            paint_height: None,
         }
     }
     pub fn raster(name: impl Into<String>, format: PixelFormat) -> Self {
@@ -965,6 +974,8 @@ pub struct Document {
     pub metadata: Metadata,
     /// Global light used by layer effects (PSD resources 1037/1049).
     pub global_light: GlobalLight,
+    /// Stage 2: how the paint thickness of raster layers is lit (direction, height, relief).
+    pub paint_light: PaintLight,
     /// Saved paths (Paths panel), top to bottom.
     pub paths: Vec<NamedPath>,
     /// The (unsaved) work path.
@@ -1067,6 +1078,7 @@ impl Document {
             selection: None,
             metadata: Metadata::default(),
             global_light: GlobalLight::default(),
+            paint_light: PaintLight::default(),
             paths: Vec::new(),
             work_path: None,
             clipping_path: None,
@@ -1157,6 +1169,9 @@ impl Document {
             }
             if let Some(cache) = &layer.fill_cache {
                 visit(&cache.surface);
+            }
+            if let Some(height) = &layer.paint_height {
+                visit(height);
             }
             if let LayerContent::Smart(smart) = &layer.content
                 && let Some(mask) = &smart.filter_mask

@@ -50,6 +50,7 @@ mod content;
 mod ctx;
 mod extents;
 mod fx_cache;
+mod paint_relief;
 mod reduced;
 mod render;
 
