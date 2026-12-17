@@ -788,6 +788,43 @@ fn smudge_uses_the_brush_settings_spacing() {
     assert_eq!(run(0.01, explicit), sparse);
 }
 
+/// A red-to-white edge smudged rightwards with the session brush at `spacing`; the green channel
+/// along the stroke.
+fn smudged_row(spacing: f32, extra: Value) -> Vec<f32> {
+    let mut s = session(100, 30, 8, "rgb");
+    paint_layer(&mut s, |x, _| if x < 30 { [1.0, 0.0, 0.0, 1.0] } else { [1.0, 1.0, 1.0, 1.0] });
+    s.tools.brush.spacing = spacing;
+    let mut p = json!({"size": 12, "hardness": 100, "strength": 80, "points": [[20, 15], [90, 15]]});
+    for (k, v) in extra.as_object().unwrap() {
+        p[k.as_str()] = v.clone();
+    }
+    s.execute("paint.smudge", p).unwrap();
+    (30..95).map(|x| rgba(&s, x, 15)[1]).collect()
+}
+
+#[test]
+fn smudge_respects_each_spacing_value_beyond_the_old_range() {
+    // Values below, inside and above the former 2% to 12% limit each give their own result.
+    let values = [0.02, 0.05, 0.12, 0.25, 0.5];
+    let rows: Vec<_> = values.iter().map(|v| smudged_row(*v, json!({}))).collect();
+    for i in 0..rows.len() {
+        for j in i + 1..rows.len() {
+            assert_ne!(rows[i], rows[j], "spacing {} and {} differ", values[i], values[j]);
+        }
+    }
+    // The `spacing` param (percent) and the Brush Settings value mean the same thing.
+    assert_eq!(smudged_row(0.1, json!({"spacing": 50})), smudged_row(0.5, json!({})));
+}
+
+#[test]
+fn impasto_smudge_spacing_is_unchanged() {
+    for mode in ["knife", "bristle", "dryBristle", "softBlend"] {
+        let run = |v: f32| smudged_row(v, json!({"impasto": mode}));
+        assert_eq!(run(0.01), run(0.02), "{mode}: held at 2%");
+        assert_eq!(run(0.5), run(0.12), "{mode}: held at 12%");
+    }
+}
+
 #[test]
 fn history_brush_restores_earlier_pixels() {
     for depth in [8u64, 32] {

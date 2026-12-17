@@ -71,3 +71,51 @@ Full results are NOT final. What had been run when this ZIP was made:
 - GPU: the project owner reports a GPU integration failure related to R32Float on a software GPU. It was **not reproduced or verified** here, and no log of it was found in this report. Treat it as an open, reported failure.
 - Known pre-existing failure (from the earlier run above): `smudge_uses_the_brush_settings_spacing`, which also fails on original Stage 1. Unchanged.
 - This attempt made no source code changes; only this section was added.
+
+---
+## Latest verified results, 16 December 2026 (supersedes earlier sections where they differ)
+Rust 1.100.0, Linux, one CPU core, no GUI. **Stage 2 is not claimed as fully verified.**
+
+### Passed
+- `labsgraphics-compose` relief integration tests (`--test it paint_relief`): **7 passed, 0 failed**, including `stronger_relief_shades_more_and_zero_relief_is_exactly_flat`. The other 11 tests in that target were not re-run (they were part of the earlier 17 passes).
+- Compositor relief output, checked on composited pixels by those 7 tests: raised-paint edges are shaded; flat tops, bare canvas and alpha are unchanged; light direction matters; zero relief equals a layer without thickness; stored colour is not altered; tile size and partial renders give identical pixels. This is not a visual inspection.
+
+### engine-core library tests: 3505 passed, 1 failed, 10 ignored (3516 total)
+Run in resumable batches against the one test binary because of a per-command time limit; every test has a result. The package lists no integration-test target.
+- **Failed:** `cmd::plugin_cmds::tests::example_invert_matches_builtin_invert_and_round_trips_the_registry`. The example plug-in reports id `org.photocraft.example.invert`; the test expects `org.labsgraphics.example.invert` (`plugin_cmds/tests.rs:91`). It looks like a leftover of a rename and unrelated to Stage 2, but it was **not checked against original Stage 1**. Not changed.
+- Doc tests for this crate were not run.
+
+### UI tests
+- `labsgraphics-ui-egui` tests: **not run yet**.
+
+### Other open items
+- `smudge_uses_the_brush_settings_spacing` (engine-paint): known failure, also on original Stage 1. Not changed, not re-run.
+- GPU: the project owner reports an R32Float-related integration failure on a software GPU. Not reproduced or verified here. The GPU suite and the planner fallback test were not run.
+- No visual or interactive check of the app; no live relief preview during a stroke.
+- No source code was changed during this verification; only this report.
+
+---
+## Fixes, 17 December 2026 (latest; supersedes the failure entries above)
+1. **engine-core plug-in test: fixed.** `invert.wasm` was stale (old `org.photocraft` id). Rebuilt from the unchanged `examples/plugins/invert-rs` source with its `build.sh`. `engine-core` `plugin_cmds` tests: 10 passed, 0 failed. The full engine-core suite was not re-run after this (earlier: 3505 passed, this 1 failed, 10 ignored).
+2. **Smudge spacing test: fixed in the test only.** The owner edition deliberately keeps Smudge spacing within 2% to 12% (`retouch_cmds.rs`); the test expected the upstream 1% to 1000% range. The test now checks the owner behaviour. Smudge itself is unchanged. All `engine-paint` tests matching `smudge`: 16 passed, 0 failed. Note: the Brush Settings spacing outside 2% to 12% has no further effect on Smudge.
+3. **GPU R32Float failure (reported by owner): not fixed.** Not reproduced; the failing test name and log are needed.
+
+`labsgraphics-plugins` test output from this run: test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s;test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.68s;test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s;
+
+UI tests: still **not run**.
+
+### Open decision: Smudge dab spacing (awaiting owner confirmation)
+- Current behaviour: with `SIGNATURE_PAINT = true` (owner edition), `paint.smudge` limits spacing to 2% to 12% (`retouch_cmds.rs:226`), including an explicit `spacing` param. The public edition (`false`) does not.
+- The limit is deliberately written code inside the "Owner edition" block, but that block's comment lists opacity, flow, pressure and fading, **not spacing**. Intent for spacing is therefore **not confirmed**.
+- The Smudge tool's Reset Tool tip sets 25% spacing (`paint_mouse.rs:134`), which the limit reduces to 12% when the stroke runs.
+- The updated test assumes the limit stays. If spacing should follow Brush Settings, both the limit and that test need to change. Neither has been changed since this question was raised.
+- GPU R32Float: still not investigated; awaiting the original error log.
+
+---
+## Smudge spacing: owner decision applied, 17 December 2026 (latest; supersedes "Open decision" and earlier Smudge entries)
+Owner chose: **Smudge follows Brush Settings spacing.**
+- `retouch_cmds.rs`: the 2% to 12% limit, and the forced "Spacing on", now apply only to Impasto Mix strokes (`knife`, `bristle`, `dryBristle`, `softBlend`). Plain Smudge uses the Brush Settings value (standard 1% to 1000% range) and the Spacing on/off setting. The other owner-edition Smudge rules (opacity, flow, hardness floor, pressure, transfer, scattering) and the blending code are unchanged.
+- Visible effect: the Smudge Reset Tool tip (25% spacing) now runs at 25%, not 12%. At very small values, 1% and 2% can look identical (12 px tip).
+- Tests: the original spacing test is restored; added `smudge_respects_each_spacing_value_beyond_the_old_range` and `impasto_smudge_spacing_is_unchanged`.
+- `engine-paint` library tests: **730 passed, 0 failed, 6 ignored. 9 not run** (`patch_content_aware_fill_tests`, several minutes each on one core; Content-Aware Patch, not changed).
+- UI tests: not run. GPU R32Float: not fixed, awaiting the original error log. No hands-on check of the app.

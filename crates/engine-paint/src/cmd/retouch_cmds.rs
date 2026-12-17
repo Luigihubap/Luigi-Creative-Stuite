@@ -222,8 +222,12 @@ fn parse_brush(s: &Session, p: &Value, cmd: &str) -> Result<(Stroke, Option<Laye
         brush.pressure_opacity = false;
         brush.transfer = Default::default();
         brush.scattering = Default::default();
-        brush.spacing_enabled = true;
-        brush.spacing = brush.spacing.clamp(0.02, 0.12);
+        // Plain Smudge follows Brush Settings › Spacing. Impasto Mix keeps its own fixed range, so
+        // its marks don't change with that setting.
+        if p.get("impasto").and_then(Value::as_str).and_then(labsgraphics_paint::impasto::ImpastoMode::parse).is_some() {
+            brush.spacing_enabled = true;
+            brush.spacing = brush.spacing.clamp(0.02, 0.12);
+        }
     }
     crate::brush_defs::validate_brush(&brush, cmd)?;
     if crate::channel_cmds::is_channel_target(p) {
