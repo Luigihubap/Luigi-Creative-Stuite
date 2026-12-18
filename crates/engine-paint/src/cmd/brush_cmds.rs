@@ -847,6 +847,7 @@ fn pct(p: &Value, k: &str, d: f32) -> f32 {
 }
 
 pub mod mixer_live;
+mod acrylic_auto;
 fn mixer_brush(s: &mut Session, p: &Value) -> Result<Value> {
     mixer_live::run(s, p)
 }
@@ -1497,9 +1498,17 @@ pub fn specs() -> Vec<CommandSpec> {
             true
         ),
         spec!(
+            "paint.acrylicAuto",
+            "Automatic Acrylic Painting",
+            r##"{"layer":id? (raster layer; default the active one),"strokeSize":0..1=0.5 (largest brush),"detail":0..1=0.6 (smallest brush: finer),"layers":1..6=4 (brush sizes, largest first),"length":0..1=0.5 (stroke length),"edgeFollow":0..1=0.7 (how closely strokes follow edges),"threshold":0..1=0.12 (canvas/photo difference needed before painting),"colourJitter":0..1=0.1,"progress":0..1=1 (paints that fraction of the whole sequence; 1 = finished),"seed":u64=1,"maxStrokes":1..200000=30000,"preset":name?,"brush":{…}?,"acrylic":{"mode":"smooth"|"rough","bristles":0..1,"roughness":0..1,"body":0..1,"streak":0..1,"dryRate":0..1,"variation":0..1,"thickness":0..1,"grain":0..1}? (overrides the brush's Acrylic options) } → {"damage":[x,y,w,h],"strokes":n,"perLayer":[n…],"radii":[px…]} (paints the layer's pixels, inside the selection if any, as one history step; the strokes are painted by the Mixer Brush engine with Acrylic on; the paint thickness goes to the layer's height map; a run is deterministic for its seed; at most 25 megapixels)"##,
+            has_paintable,
+            acrylic_auto::run,
+            true
+        ),
+        spec!(
             "paint.mixerBrush",
             "Mixer Brush",
-            r##"{"points":[…] (long segments are interpolated),"brush":{…}?,"preset":name?,"size":0.5..5000 px?,"wet":0..100=brush.mixer.wet,"load":0..100=brush.mixer.load,"mix":0..100=brush.mixer.mix,"flow":0..100=brush.mixer.flow,"color":"#rrggbb"?=foreground,"sampleAllLayers":bool=brush.mixer.sampleAllLayers,"cleanAfterStroke":bool=brush.mixer.cleanAfterStroke,"loadAfterStroke":bool=brush.mixer.loadAfterStroke,"seed":u64?,"mixerState":{reservoir,amount,pickup,spatial,color} (optional captured replay state; spatial is null or 4096 RGBA colors)}"##,
+            r##"{"points":[…] (long segments are interpolated),"brush":{…}?,"preset":name?,"size":0.5..5000 px?,"wet":0..100=brush.mixer.wet,"load":0..100=brush.mixer.load,"mix":0..100=brush.mixer.mix,"flow":0..100=brush.mixer.flow,"color":"#rrggbb"?=foreground,"sampleAllLayers":bool=brush.mixer.sampleAllLayers,"acrylic":{"enabled":bool,"mode":"smooth"|"rough","bristles":0..1,"roughness":0..1,"body":0..1,"streak":0..1,"dryRate":0..1,"variation":0..1,"thickness":0..1,"grain":0..1}=brush.mixer.acrylic (Acrylic Blend Brush: bristle streaks, canvas tooth, drying, paint thickness),"cleanAfterStroke":bool=brush.mixer.cleanAfterStroke,"loadAfterStroke":bool=brush.mixer.loadAfterStroke,"seed":u64?,"mixerState":{reservoir,amount,pickup,spatial,color} (optional captured replay state; spatial is null or 4096 RGBA colors)}"##,
             has_paintable,
             mixer_brush,
             true

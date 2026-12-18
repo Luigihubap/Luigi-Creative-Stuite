@@ -7,7 +7,8 @@ use super::{
 use labsgraphics_color::{PixelFormat, SampleType};
 use labsgraphics_doc::{Document, LayerId};
 use labsgraphics_paint::dynamics::{DabGenerator, apply_pose};
-use labsgraphics_paint::mixer::{MixerState, apply_mixer_dab_region};
+use labsgraphics_paint::impasto::HeightStroke;
+use labsgraphics_paint::mixer::{MixerState, apply_mixer_dab_region_h};
 use labsgraphics_paint::retouch::{Region, mix_back};
 use labsgraphics_paint::{BrushContext, Dab};
 use std::collections::BTreeSet;
@@ -18,6 +19,25 @@ const MAX_TILES: usize = 256;
 /// The largest tip the live preview renders; larger valid tips render on release.
 const PREVIEW_SIZE: f32 = 1024.0;
 const TILE: i32 = 256;
+
+/// The Acrylic options of a stroke: the brush's, with the command's `acrylic` object (0..1 values,
+/// `mode` "smooth"|"rough") laid over them. Unknown keys and out-of-range values are refused.
+pub(super) fn acrylic_params(base: &labsgraphics_paint::acrylic::AcrylicSettings, p: &Value) -> Result<labsgraphics_paint::acrylic::AcrylicSettings> {
+    let Some(over) = p.get("acrylic").filter(|v| !v.is_null()) else { return Ok(base.clone()) };
+    let Some(over) = over.as_object() else { return Err(bad(CMD, "`acrylic` must be an object")) };
+    let mut merged = serde_json::to_value(base).map_err(|e| bad(CMD, e.to_string()))?;
+    let map = merged.as_object_mut().ok_or_else(|| bad(CMD, "acrylic settings"))?;
+    for (k, v) in over {
+        if !map.contains_key(k) {
+            return Err(bad(CMD, format!("unknown acrylic option `{k}`")));
+        }
+        if v.as_f64().is_some_and(|n| !n.is_finite() || !(0.0..=1.0).contains(&n)) {
+            return Err(bad(CMD, format!("acrylic `{k}` must be between 0 and 1")));
+        }
+        map.insert(k.clone(), v.clone());
+    }
+    serde_json::from_value(merged).map_err(|e| bad(CMD, format!("acrylic: {e}")))
+}
 
 /// Accept bounded finite channels, including HDR values, without admitting unsafe arithmetic inputs.
 fn valid_color(color: &[f32; 4]) -> bool {
@@ -50,6 +70,8 @@ struct Core {
     selection: Option<Surface>,
     lock: bool,
     color_restrict: Option<crate::color_channels::Restriction>,
+    /// Acrylic paint thickness this stroke records in the layer's height map (None = not recorded).
+    heights: Option<HeightStroke>,
     count: usize,
     last: Option<StrokePoint>,
     bounds: Rect,
@@ -101,7 +123,7 @@ impl Core {
             });
             let fp = self.ctx.footprint(dab, index);
             let mut region = Region::read(&self.work, r);
-            apply_mixer_dab_region(&mut region, &fp, self.pre.format(), sample.as_ref(), &self.settings, &mut self.state, self.lock);
+            apply_mixer_dab_region_h(&mut region, &fp, self.pre.format(), sample.as_ref(), &self.settings, &mut self.state, self.lock, self.heights.as_mut());
             region.write(&mut self.work);
             let original = Region::read(&self.pre, r);
             let (target, _) = crate::channel_cmds::target_surface(Arc::make_mut(&mut self.doc), self.layer, &self.params)?;
@@ -113,6 +135,20 @@ impl Core {
         }
         self.bounds = self.bounds.union(&damage);
         Ok(damage)
+    }
+
+    /// Put the thickness recorded so far into the working document's layer, so the live preview and
+    /// the committed step carry it. No-op unless an Acrylic stroke records thickness.
+    fn commit_heights(&mut self) {
+        let (Some(hs), Some(id)) = (&self.heights, self.layer) else { return };
+        if hs.is_empty() {
+            return;
+        }
+        let selection = self.selection.clone();
+        let hs = hs.clone();
+        if let Some(layer) = Arc::make_mut(&mut self.doc).layer_mut(id).filter(|l| matches!(l.content, labsgraphics_doc::LayerContent::Raster(_))) {
+            layer.paint_height = Some(hs.commit(1.0, selection.as_ref()));
+        }
     }
 }
 
@@ -170,6 +206,7 @@ impl LiveMixer {
             clean_after_stroke: flag(p, "cleanAfterStroke", bm.clean_after_stroke),
             load_after_stroke: flag(p, "loadAfterStroke", bm.load_after_stroke),
             solid_colors_only: bm.solid_colors_only,
+            acrylic: acrylic_params(&bm.acrylic, p)?,
         };
         let initial_state = if let Some(value) = p.get("mixerState") {
             if value.get("spatial").and_then(Value::as_array).is_some_and(|v| v.len() != 4096) {
@@ -198,6 +235,16 @@ impl LiveMixer {
         let (target, lock) = crate::channel_cmds::target_surface(&mut doc, layer, p)?;
         let pre = target.clone();
         let work = Surface::new(PixelFormat { sample: SampleType::F32, ..pre.format() });
+        // Acrylic thickness: recorded beside the colour, only on a raster layer's pixels.
+        let heights = (settings.acrylic.enabled && settings.acrylic.thickness > 0.0 && crate::channel_cmds::target_of(p) == crate::channel_cmds::Target::Pixels)
+            .then(|| layer.and_then(|id| doc.layer(id)))
+            .flatten()
+            .filter(|l| matches!(l.content, labsgraphics_doc::LayerContent::Raster(_)))
+            .map(|l| {
+                let mut hs = HeightStroke::new(settings.acrylic.thickness);
+                hs.set_base(l.paint_height.clone());
+                hs
+            });
         let core = Core {
             doc: Arc::new(doc),
             generator: DabGenerator::new(&brush, num(p, "zoom").unwrap_or(1.0)),
@@ -213,6 +260,7 @@ impl LiveMixer {
             selection,
             lock,
             color_restrict: crate::channel_cmds::color_restriction(s, CMD, p),
+            heights,
             count: 0,
             last: None,
             bounds: Rect::EMPTY,
@@ -295,6 +343,7 @@ impl LiveMixer {
             let (mut dabs, mut dual) = (Vec::new(), Vec::new());
             finished.generator.finish(&mut dabs, &mut dual);
             self.tail = finished.apply(&dabs)?;
+            finished.commit_heights();
             self.doc = finished.doc;
             self.state = finished.state;
             self.points.extend_from_slice(points);
@@ -347,7 +396,7 @@ pub const BITMAP_REFUSAL: &str = "Could not use the Mixer Brush tool because it 
 
 /// The Mixer Brush refuses Indexed Color and Bitmap documents before anything is painted, with the
 /// reference's alert text; other modes (Duotone and Multichannel were not measured) paint as before.
-fn mode_refusal(s: &Session) -> Result<()> {
+pub(super) fn mode_refusal(s: &Session) -> Result<()> {
     match s.active().map(|st| st.doc.mode) {
         Some(labsgraphics_color::ColorMode::Indexed) => Err(EngineError::Other(INDEXED_REFUSAL.into())),
         Some(labsgraphics_color::ColorMode::Bitmap) => Err(EngineError::Other(BITMAP_REFUSAL.into())),
@@ -360,8 +409,13 @@ fn mode_refusal(s: &Session) -> Result<()> {
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     mode_refusal(s)?;
     let points = parse_points(p, CMD)?;
-    let cached =
-        s.live_commit.take().filter(|live| live.matches(s, CMD, p, &points) && live.mixer.as_ref().is_some_and(|(before, _)| *before == s.tools.mixer));
+    // A stroke that records Acrylic thickness replays instead of taking the live pixels: the live
+    // cache holds colour only, and the replay produces the same colour plus the height map.
+    let records_thickness = resolve_brush(s, p, CMD).ok().and_then(|b| acrylic_params(&b.mixer.acrylic, p).ok()).is_some_and(|a| a.enabled && a.thickness > 0.0);
+    let cached = s
+        .live_commit
+        .take()
+        .filter(|live| !records_thickness && live.matches(s, CMD, p, &points) && live.mixer.as_ref().is_some_and(|(before, _)| *before == s.tools.mixer));
     if let Some(live) = cached {
         let id = if crate::channel_cmds::is_channel_target(p) { None } else { Some(layer_id(s, p)?) };
         s.edit("Mixer Brush", |doc, _| {

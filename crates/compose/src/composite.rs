@@ -370,11 +370,15 @@ pub(crate) fn composite_pixel_layer(layer: &Layer, surf: &Surface, backdrop: &mu
     let gamma = text_gamma(layer);
     let mut row = vec![[0.0f32; 4]; w];
     let relief = super::paint_relief::Relief::of(layer, rect, cx);
+    let paper = super::paper::tint_of(layer, cx);
     for (ry, dst) in backdrop.px.chunks_exact_mut(w).enumerate() {
         let y = rect.y0 + ry as i32;
         surf.read_rgba_into(Rect::new(rect.x0, y, rect.x1, y + 1), &mut row);
         if let Some(r) = &relief {
             r.light_row(&mut row, ry);
+        }
+        if let Some(p) = &paper {
+            super::paper::tint_row(p, &mut row, rect.x0, y);
         }
         if let Some(m) = mv.as_ref().and_then(|m| m.get(ry * w..(ry + 1) * w)) {
             for (p, k) in row.iter_mut().zip(m) {

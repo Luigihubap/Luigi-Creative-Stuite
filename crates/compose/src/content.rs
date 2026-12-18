@@ -70,6 +70,10 @@ pub(crate) fn render_content_with<A: BufferAlloc>(layer: &Layer, rect: Rect, cx:
     if let Some(relief) = super::paint_relief::Relief::of(layer, rect, cx) {
         relief.light_rows(&mut buf.px, rect.width() as usize);
     }
+    // Luigi Art: the Background layer takes the paper's colour and tooth.
+    if let Some(paper) = super::paper::tint_of(layer, cx) {
+        super::paper::tint_rect(&paper, &mut buf.px, rect);
+    }
     if let Some(m) = mask_vals(layer, rect, cx) {
         for (p, k) in buf.px.iter_mut().zip(&m) {
             p[3] *= k;

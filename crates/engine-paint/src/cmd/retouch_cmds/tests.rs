@@ -3657,3 +3657,47 @@ fn stage2_large_canvas_stroke_costs_only_where_it_paints() {
     eprintln!("large-canvas 4096x4096 impasto stroke: {took:?}");
     assert!(took.as_secs_f32() < 20.0, "stroke took {took:?}");
 }
+
+#[test]
+fn canvas_surface_is_set_clamped_and_a_history_step() {
+    use labsgraphics_doc::CanvasTexture;
+    let mut s = white_session(20, 20);
+    assert!(s.active().unwrap().doc.canvas_surface.is_default());
+    let r = s.execute("paint.setCanvasSurface", json!({"texture": "roughCanvas", "color": "#f5e6c8", "scale": 9999})).unwrap();
+    let c = s.active().unwrap().doc.canvas_surface;
+    assert_eq!((c.texture, c.color, c.scale), (CanvasTexture::RoughCanvas, Some([0xf5, 0xe6, 0xc8]), 400.0));
+    assert_eq!(r["texture"], "roughCanvas");
+    // Fields left out keep their value; "default" puts the colour back.
+    s.execute("paint.setCanvasSurface", json!({"scale": 50})).unwrap();
+    let c = s.active().unwrap().doc.canvas_surface;
+    assert_eq!((c.texture, c.color, c.scale), (CanvasTexture::RoughCanvas, Some([0xf5, 0xe6, 0xc8]), 50.0));
+    s.execute("paint.setCanvasSurface", json!({"color": "default"})).unwrap();
+    assert_eq!(s.active().unwrap().doc.canvas_surface.color, None);
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(s.active().unwrap().doc.canvas_surface.color, Some([0xf5, 0xe6, 0xc8]), "colour change is its own step");
+    s.execute("edit.undo", json!({})).unwrap();
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(s.active().unwrap().doc.canvas_surface.is_default(), "undo walks back to the plain canvas");
+}
+
+#[test]
+fn canvas_surface_refuses_bad_values_and_never_touches_pixels() {
+    let mut s = white_session(20, 20);
+    for bad in [json!({"texture": "marble"}), json!({"texture": 3}), json!({"color": "red"}), json!({"color": "#12345"}), json!({"color": 5}), json!({"scale": "big"})] {
+        assert!(s.execute("paint.setCanvasSurface", bad.clone()).is_err(), "{bad}");
+    }
+    assert!(s.active().unwrap().doc.canvas_surface.is_default(), "a refused command changes nothing");
+    let before = colours(&s);
+    s.execute("paint.setCanvasSurface", json!({"texture": "watercolor", "color": "#ffeedd"})).unwrap();
+    assert_eq!(before, colours(&s), "the canvas surface never changes layer pixels");
+}
+
+#[test]
+fn canvas_surface_leaves_impasto_and_other_brushes_working() {
+    let mut s = white_session(90, 50);
+    s.execute("paint.setCanvasSurface", json!({"texture": "coldPressed", "color": "#f5e6c8"})).unwrap();
+    impasto_stroke(&mut s, "bristle", 80.0);
+    assert!(max_height(&height_of(&s).expect("impasto still records thickness"), Rect::new(0, 0, 90, 50)) > 0.2);
+    s.execute("paint.smudge", json!({"points": [[15, 25], [75, 25]], "size": 20, "strength": 80})).unwrap();
+    s.execute("paint.blur", json!({"points": [[15, 25], [75, 25]], "size": 20, "strength": 80})).unwrap();
+}

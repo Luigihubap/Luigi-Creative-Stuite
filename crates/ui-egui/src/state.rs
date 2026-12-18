@@ -214,6 +214,12 @@ pub struct UiState {
     pub canvas_grain: f32,
     #[serde(default = "default_canvas_roughness")]
     pub canvas_roughness: f32,
+    /// Luigi Art's Canvas Texture dialog: the unsaved choice while it is open (never restored).
+    #[serde(skip)]
+    pub canvas_texture_draft: Option<crate::panels::canvas_props::CanvasTextureDraft>,
+    /// The document canvas surface the brush grain was last matched to (never restored).
+    #[serde(skip)]
+    pub canvas_applied: Option<labsgraphics_doc::CanvasSurface>,
     /// The tools used so far, most recent first and each one once. The first tool of a shortcut
     /// group (the tools sharing a key, [`Tool::key`]) is the one its key brings back, and the first
     /// tool of a toolbar slot is the one the slot shows, as in Photoshop (#2608, #3569). One list
@@ -533,6 +539,8 @@ impl Default for UiState {
             mixing_plate: None,
             canvas_grain: 25.0,
             canvas_roughness: 3.0,
+            canvas_texture_draft: None,
+            canvas_applied: None,
             group_tools: Vec::new(),
             spring: None,
             recent_files: Default::default(),

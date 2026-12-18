@@ -196,6 +196,11 @@ pub(crate) fn backdrop_with<A: crate::BufferAlloc>(doc: &Document, rect: Rect, a
         let mut buf = alloc.filled(rect, [1.0; 4])?;
         overprint(&mut buf, doc, |_| true);
         Ok(buf)
+    } else if doc.canvas_surface.affects_canvas() {
+        // Luigi Art's paper under every layer.
+        let mut buf = alloc.filled(rect, [0.0; 4])?;
+        crate::paper::fill_paper(&mut buf, &doc.canvas_surface.clamped());
+        Ok(buf)
     } else {
         alloc.filled(rect, [0.0; 4])
     }

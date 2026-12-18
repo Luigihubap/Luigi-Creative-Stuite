@@ -406,7 +406,7 @@ const HEIGHT_TILE: i32 = 64;
 /// The thickness a stroke is painting: the layer's thickness before the stroke ([`Self::set_base`])
 /// and the tiles the dabs have changed, as `f32`. Tiles are copied in the first time a dab touches
 /// them, so a stroke on a huge canvas costs memory only where it paints.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct HeightStroke {
     /// Paint Thickness 0..1.
     pub thickness: f32,

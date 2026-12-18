@@ -13,6 +13,8 @@ use labsgraphics_raster::{Surface, from_rgba, from_rgba_into, to_rgba};
 use serde::{Deserialize, Serialize};
 
 use crate::Stroke;
+use crate::acrylic::{DabFrame, body_curve, dab_pixel};
+use crate::impasto::hash01;
 use crate::retouch::{StrokeTooLarge, alpha_index, apply_dab_stroke, over_native};
 use labsgraphics_geom::Rect;
 
@@ -64,11 +66,23 @@ pub struct MixerSettings {
     /// `tools.setBrush`): ⌥-click loads the one colour under the hotspot instead of the sampled tip
     /// image (#11952). Off by default. Load Brush and the load after each stroke ignore it.
     pub solid_colors_only: bool,
+    /// Acrylic Blend Brush behaviour (bristle streaks, tooth, drag, drying, thickness). Off = plain Mixer Brush.
+    pub acrylic: crate::acrylic::AcrylicSettings,
 }
 
 impl Default for MixerSettings {
     fn default() -> Self {
-        Self { wet: 0.5, load: 0.5, mix: 0.5, flow: 1.0, sample_all_layers: false, clean_after_stroke: true, load_after_stroke: true, solid_colors_only: false }
+        Self {
+            wet: 0.5,
+            load: 0.5,
+            mix: 0.5,
+            flow: 1.0,
+            sample_all_layers: false,
+            clean_after_stroke: true,
+            load_after_stroke: true,
+            solid_colors_only: false,
+            acrylic: crate::acrylic::AcrylicSettings::default(),
+        }
     }
 }
 
@@ -109,6 +123,12 @@ pub struct MixerState {
     /// The last dab of the current stroke: its index and centre.
     #[serde(skip)]
     pub last_dab: Option<(usize, f64, f64)>,
+    /// Smoothed direction of the current stroke (Acrylic bristle lanes); (0, 0) before it moves.
+    #[serde(skip)]
+    pub dir: (f32, f32),
+    /// Per-stroke seed of the Acrylic bristle lanes and colour drift.
+    #[serde(skip)]
+    pub seed: u32,
 }
 
 impl MixerState {
@@ -212,11 +232,26 @@ pub fn apply_mixer_stroke(
     selection: Option<&Surface>,
     lock_transparency: bool,
 ) -> Result<Rect, StrokeTooLarge> {
+    apply_mixer_stroke_h(target, sample, stroke, m, state, selection, lock_transparency, None)
+}
+
+/// [`apply_mixer_stroke`] that also records Acrylic paint thickness in `heights`.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mixer_stroke_h(
+    target: &mut Surface,
+    sample: Option<&Surface>,
+    stroke: &Stroke,
+    m: &MixerSettings,
+    state: &mut MixerState,
+    selection: Option<&Surface>,
+    lock_transparency: bool,
+    mut heights: Option<&mut crate::impasto::HeightStroke>,
+) -> Result<Rect, StrokeTooLarge> {
     let fmt = target.format();
     let mut st = stroke.clone();
     st.brush.opacity = 1.0;
     apply_dab_stroke(target, &st, selection, lock_transparency, 0, |work, fp| {
-        apply_mixer_dab(work, fp, fmt, sample, m, state, lock_transparency);
+        apply_mixer_dab_h(work, fp, fmt, sample, m, state, lock_transparency, heights.as_deref_mut());
     })
 }
 
@@ -229,6 +264,21 @@ pub fn apply_mixer_dab(
     m: &MixerSettings,
     state: &mut MixerState,
     lock_transparency: bool,
+) {
+    apply_mixer_dab_h(work, fp, fmt, sample, m, state, lock_transparency, None);
+}
+
+/// [`apply_mixer_dab`] that also records Acrylic paint thickness.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mixer_dab_h(
+    work: &mut crate::retouch::Region,
+    fp: &crate::retouch::Footprint,
+    fmt: labsgraphics_color::PixelFormat,
+    sample: Option<&Surface>,
+    m: &MixerSettings,
+    state: &mut MixerState,
+    lock_transparency: bool,
+    heights: Option<&mut crate::impasto::HeightStroke>,
 ) {
     // Only the dab's own rectangle is ever read from the sample, not the whole stroke rectangle.
     let sample = sample.filter(|_| m.samples_canvas(&fp.dab)).map(|surface| {
@@ -244,7 +294,7 @@ pub fn apply_mixer_dab(
             native
         }
     });
-    apply_mixer_dab_region(work, fp, fmt, sample.as_ref(), m, state, lock_transparency);
+    apply_mixer_dab_region_h(work, fp, fmt, sample.as_ref(), m, state, lock_transparency, heights);
 }
 
 /// Contiguous native-channel sample variant. `sample` must have the channel layout of `work` and
@@ -259,6 +309,22 @@ pub fn apply_mixer_dab_region(
     m: &MixerSettings,
     state: &mut MixerState,
     lock_transparency: bool,
+) {
+    apply_mixer_dab_region_h(work, fp, fmt, sample, m, state, lock_transparency, None);
+}
+
+/// [`apply_mixer_dab_region`] that also records the paint thickness an Acrylic dab leaves in
+/// `heights` (the layer's paint-height working copy; ignored unless `m.acrylic.enabled`).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mixer_dab_region_h(
+    work: &mut crate::retouch::Region,
+    fp: &crate::retouch::Footprint,
+    fmt: labsgraphics_color::PixelFormat,
+    sample: Option<&crate::retouch::Region>,
+    m: &MixerSettings,
+    state: &mut MixerState,
+    lock_transparency: bool,
+    mut heights: Option<&mut crate::impasto::HeightStroke>,
 ) {
     let n = fmt.channels();
     let a = alpha_index(&fmt);
@@ -336,31 +402,94 @@ pub fn apply_mixer_dab_region(
         let dep = total.min(1.0) * flow;
         let mut local = vec![0.0; n];
         let mut mixed = vec![0.0; n];
+        // Acrylic: stroke frame (direction, seed, dryness) worked out once per dab.
+        let acr = m.acrylic.enabled.then(|| m.acrylic.shaping());
+        let frame = acr.as_ref().map(|a| {
+            let new_stroke = state.last_dab.is_none_or(|(i, ..)| fp.index <= i);
+            if new_stroke {
+                state.seed = (hash01(x as i32, y as i32, 0xACE) * 16_777_215.0) as u32;
+                state.dir = (0.0, 0.0);
+            }
+            if let Some((_, lx, ly)) = state.last_dab.filter(|(i, ..)| fp.index > *i) {
+                let (dx, dy) = ((x - lx) as f32, (y - ly) as f32);
+                let len = dx.hypot(dy);
+                if len > 1e-3 {
+                    let nd = (dx / len, dy / len);
+                    let d = if state.dir == (0.0, 0.0) { nd } else { (state.dir.0 * 0.7 + nd.0 * 0.3, state.dir.1 * 0.7 + nd.1 * 0.3) };
+                    let l = d.0.hypot(d.1).max(1e-6);
+                    state.dir = (d.0 / l, d.1 / l);
+                }
+            }
+            let dir = if state.dir == (0.0, 0.0) { (fp.dab.angle.cos(), fp.dab.angle.sin()) } else { state.dir };
+            DabFrame::new(a, dir, state.seed, fp.dab.radius, after, (1.0 - supply_left(load, after)).clamp(0.0, 1.0))
+        });
+        // Colour drift of the carried paint along the stroke (RGB documents only).
+        let drifted: Option<Vec<f32>> = match (&acr, &frame) {
+            (Some(a), Some(f)) if fmt.mode == labsgraphics_color::ColorMode::Rgb && nc == 3 && a.variation > 0.0 => {
+                let d = crate::acrylic::drift([paint[0], paint[1], paint[2]], a, f, fp.dab.radius);
+                let mut v = paint.clone();
+                v[..3].copy_from_slice(&d);
+                Some(v)
+            }
+            _ => None,
+        };
+        let paint_ref: &[f32] = drifted.as_deref().unwrap_or(&paint);
+        let mut dragged = vec![0.0f32; n];
+        let load_frac = amount.clamp(0.0, 1.0);
         for y in r.y0..r.y1 {
             for x in r.x0..r.x1 {
-                let k = fp.at(x, y) * dep;
-                if k > 0.0 {
-                    if let Some(load) = &state.spatial {
-                        let loaded = load_at(load, &fp.dab, x as f32 + 0.5, y as f32 + 0.5);
-                        from_rgba_into(&fmt, loaded, &mut local);
-                        let local_wr = wr * loaded[3];
-                        let local_total = local_wr + wp;
-                        if local_total > 1e-6 {
-                            for (c, value) in mixed.iter_mut().enumerate() {
-                                *value = (local.get(c).copied().unwrap_or(0.0) * local_wr
-                                    + pickup.as_ref().and_then(|p| p.get(c)).copied().unwrap_or(0.0) * wp)
-                                    / local_total;
-                            }
-                            if let Some(ai) = a
-                                && let Some(alpha) = mixed.get_mut(ai)
-                            {
-                                *alpha = 1.0;
-                            }
-                            over_native(&fmt, work.px_mut(x, y), &mixed, fp.at(x, y) * local_total.min(1.0) * flow, lock_transparency);
+                let mut k = fp.at(x, y) * dep;
+                if k <= 0.0 {
+                    continue;
+                }
+                let mut shape = None;
+                if let (Some(a), Some(f)) = (&acr, &frame) {
+                    let sh = dab_pixel(a, f, fp.dab.center.x as f32, fp.dab.center.y as f32, x as f32 + 0.5, y as f32 + 0.5);
+                    k = body_curve(k * sh.cover, a.body);
+                    shape = Some(sh);
+                }
+                if k <= 0.0 {
+                    continue;
+                }
+                if let Some(load) = &state.spatial {
+                    let loaded = load_at(load, &fp.dab, x as f32 + 0.5, y as f32 + 0.5);
+                    from_rgba_into(&fmt, loaded, &mut local);
+                    let local_wr = wr * loaded[3];
+                    let local_total = local_wr + wp;
+                    if local_total > 1e-6 {
+                        for (c, value) in mixed.iter_mut().enumerate() {
+                            *value = (local.get(c).copied().unwrap_or(0.0) * local_wr
+                                + pickup.as_ref().and_then(|p| p.get(c)).copied().unwrap_or(0.0) * wp)
+                                / local_total;
                         }
-                    } else {
-                        over_native(&fmt, work.px_mut(x, y), &paint, k, lock_transparency);
+                        if let Some(ai) = a
+                            && let Some(alpha) = mixed.get_mut(ai)
+                        {
+                            *alpha = 1.0;
+                        }
+                        // k already carries `dep` (= total × flow); the spatial path weights by its own total.
+                        let kk = if acr.is_some() { k * local_total.min(1.0) / total.min(1.0).max(1e-6) } else { fp.at(x, y) * local_total.min(1.0) * flow };
+                        over_native(&fmt, work.px_mut(x, y), &mixed, kk, lock_transparency);
                     }
+                } else if let (Some(_), Some(sh)) = (&acr, &shape) {
+                    // Streak drag: lightly loaded bristles carry canvas colour along.
+                    let t = sh.drag * wet;
+                    dragged.copy_from_slice(paint_ref);
+                    if t > 0.0 {
+                        let cpx = sample.unwrap_or(&*work).px(x, y);
+                        let al = a_alpha(cpx, a_index(&fmt));
+                        let t = (t * al).clamp(0.0, 1.0);
+                        for c in 0..nc {
+                            dragged[c] += (cpx[c] - dragged[c]) * t;
+                        }
+                    }
+                    over_native(&fmt, work.px_mut(x, y), &dragged, k, lock_transparency);
+                } else {
+                    over_native(&fmt, work.px_mut(x, y), paint_ref, k, lock_transparency);
+                }
+                if let (Some(hs), Some(a), Some(sh)) = (heights.as_deref_mut(), &acr, &shape) {
+                    let cur = hs.get(x, y);
+                    hs.set(x, y, crate::acrylic::thickness_after(a, sh, load_frac, cur, k.min(1.0)));
                 }
             }
         }
@@ -543,3 +672,13 @@ mod tests {
 
 #[cfg(test)]
 mod reference_tests;
+
+#[inline]
+fn a_index(fmt: &labsgraphics_color::PixelFormat) -> Option<usize> {
+    alpha_index(fmt)
+}
+
+#[inline]
+fn a_alpha(px: &[f32], index: Option<usize>) -> f32 {
+    index.map_or(1.0, |i| px[i])
+}

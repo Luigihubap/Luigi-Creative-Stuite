@@ -58,6 +58,10 @@ pub fn plan(doc: &Document) -> Result<Plan<'_>, Unsupported> {
     if doc.mode == labsgraphics_color::ColorMode::Multichannel {
         return Err(Unsupported("Multichannel inks (printed on the CPU)".into()));
     }
+    // Luigi Art's canvas texture and colour are drawn by the CPU compositor (`compose::paper`): no GPU kernel for them.
+    if doc.canvas_surface.affects_canvas() {
+        return Err(Unsupported("canvas texture or colour (composited on the CPU)".into()));
+    }
     let mut p = Planner::new(DocCtx::of(doc));
     let root = p.clear();
     // Start at the topmost layer that hides everything beneath it (an opaque fill layer): the

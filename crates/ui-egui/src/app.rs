@@ -332,6 +332,8 @@ impl eframe::App for LabsGraphicsApp {
             self.ui.status = error;
             self.ui.status_error = true;
         }
+        // Luigi Art: the brush grain follows the document's canvas texture on every frame, panel shown or not.
+        crate::panels::canvas_props::follow_document(self);
         self.ui_frame(ui, frame);
     }
 }

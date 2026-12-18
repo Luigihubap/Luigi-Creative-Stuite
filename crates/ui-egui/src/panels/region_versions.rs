@@ -207,6 +207,9 @@ fn studio_key(app: &LabsGraphicsApp) -> u64 {
     }
     app.ui.canvas_grain.to_bits().hash(&mut hasher);
     app.ui.canvas_roughness.to_bits().hash(&mut hasher);
+    if let Some(c) = app.session.active().map(|d| d.doc.canvas_surface) {
+        (c.texture, c.color, c.scale.to_bits()).hash(&mut hasher);
+    }
     hasher.finish()
 }
 

@@ -22,6 +22,8 @@ pub mod bg_erase;
 pub mod brush;
 pub mod curve;
 pub mod dynamics;
+pub mod acrylic;
+pub mod acrylic_auto;
 pub mod impasto;
 mod mip_cache;
 pub mod mixer;

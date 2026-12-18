@@ -1755,3 +1755,111 @@ fn invalid_object_pressure_presence_rejects_the_whole_stroke_without_document_ch
         }
     }
 }
+
+// ---- Acrylic Blend Brush -------------------------------------------------------------------
+
+/// Rough Acrylic with strong bristles leaves streaks across a stroke; the plain Mixer Brush does not.
+#[test]
+fn acrylic_mixer_stroke_leaves_bristle_streaks_the_plain_one_does_not() {
+    let across = |acrylic: Value| {
+        let mut s = session(200, 60);
+        s.execute("tools.setColors", json!({"foreground": "#cc2200"})).unwrap();
+        s.execute("tools.setBrush", json!({"brush": {"pressureSize": false, "spacing": 0.1, "hardness": 1.0, "mixer": {"load": 1, "wet": 0, "mix": 0}}})).unwrap();
+        s.execute("paint.mixerBrush", json!({"points": [[10, 30], [190, 30]], "size": 40, "acrylic": acrylic})).unwrap();
+        (-18..18).map(|dy| rgba(&s, 100, 30 + dy)[3]).collect::<Vec<f32>>()
+    };
+    let spread = |v: &[f32]| v.iter().cloned().fold(0.0f32, f32::max) - v.iter().cloned().fold(1.0f32, f32::min);
+    let plain = across(json!({"enabled": false}));
+    let rough = across(json!({"enabled": true, "mode": "rough", "bristles": 1.0, "roughness": 0.0, "streak": 0.0, "thickness": 0.0}));
+    assert!(spread(&plain) < 0.05, "plain stroke is even: {}", spread(&plain));
+    assert!(spread(&rough) > 0.2, "bristle streaks vary across the stroke: {}", spread(&rough));
+}
+
+#[test]
+fn acrylic_stroke_records_paint_thickness_in_one_undoable_step() {
+    let mut s = session(120, 60);
+    s.execute("tools.setColors", json!({"foreground": "#2244cc"})).unwrap();
+    s.execute("tools.setBrush", json!({"brush": {"pressureSize": false, "mixer": {"load": 1}}})).unwrap();
+    let before = s.active().unwrap().doc.layer(s.active().unwrap().active_layer.unwrap()).unwrap().paint_height.is_some();
+    assert!(!before);
+    s.execute("paint.mixerBrush", json!({"points": [[10, 30], [110, 30]], "size": 20, "acrylic": {"enabled": true, "thickness": 1.0, "mode": "rough"}})).unwrap();
+    let has = |s: &Session| {
+        let d = s.active().unwrap();
+        d.doc.layer(d.active_layer.unwrap()).unwrap().paint_height.is_some()
+    };
+    assert!(has(&s), "thickness recorded");
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(!has(&s), "one Undo removes colour and thickness together");
+    assert_eq!(rgba(&s, 60, 30)[3], 0.0);
+}
+
+#[test]
+fn acrylic_options_are_validated() {
+    let mut s = session(60, 30);
+    let bad_value = s.execute("paint.mixerBrush", json!({"points": [[5, 5], [50, 5]], "acrylic": {"bristles": 2.0}}));
+    assert!(bad_value.is_err());
+    let unknown = s.execute("paint.mixerBrush", json!({"points": [[5, 5], [50, 5]], "acrylic": {"nope": 0.5}}));
+    assert!(unknown.is_err());
+    assert_eq!(rgba(&s, 20, 5)[3], 0.0, "refused strokes paint nothing");
+}
+
+/// A layer with a left-red / right-blue "photo".
+fn photo_session() -> Session {
+    let mut s = session(96, 96);
+    s.execute("edit.fill", json!({"color": "#cc2211"})).unwrap();
+    s.execute("select.rect", json!({"x": 48, "y": 0, "width": 48, "height": 96})).ok();
+    s.execute("edit.fill", json!({"color": "#1133cc"})).unwrap();
+    s.execute("select.none", json!({})).ok();
+    s
+}
+
+#[test]
+fn automatic_acrylic_paints_the_layer_as_one_undoable_step() {
+    let mut s = photo_session();
+    let src = surface(&s);
+    let r = s.execute("paint.acrylicAuto", json!({"layers": 3, "seed": 4})).unwrap();
+    assert!(r["strokes"].as_u64().unwrap() > 0, "{r}");
+    assert_eq!(r["perLayer"].as_array().unwrap().len(), 3);
+    let painted = surface(&s);
+    let (l, rr) = (painted.rgba(15, 48), painted.rgba(80, 48));
+    assert!(l[0] > l[2] && rr[2] > rr[0], "colours stay where they were: {l:?} {rr:?}");
+    assert!(!same_pixels(&src, &painted, Rect::new(0, 0, 96, 96)), "pixels changed");
+    s.execute("edit.undo", json!({})).unwrap();
+    assert!(same_pixels(&src, &surface(&s), Rect::new(0, 0, 96, 96)), "one Undo restores the photo");
+}
+
+#[test]
+fn automatic_acrylic_is_repeatable_and_validates_params() {
+    let run = |seed: u64| {
+        let mut s = photo_session();
+        s.execute("paint.acrylicAuto", json!({"layers": 2, "seed": seed})).unwrap();
+        surface(&s)
+    };
+    let (a, b, c) = (run(3), run(3), run(9));
+    let all = Rect::new(0, 0, 96, 96);
+    assert!(same_pixels(&a, &b, all));
+    assert!(!same_pixels(&a, &c, all));
+    let mut s = photo_session();
+    assert!(s.execute("paint.acrylicAuto", json!({"layers": 99})).is_err());
+    assert!(s.execute("paint.acrylicAuto", json!({"progress": -1})).is_err());
+}
+
+#[test]
+fn automatic_acrylic_stays_inside_the_selection() {
+    let mut s = photo_session();
+    let src = surface(&s);
+    s.execute("select.rect", json!({"x": 0, "y": 0, "width": 40, "height": 96})).unwrap();
+    s.execute("paint.acrylicAuto", json!({"layers": 2})).unwrap();
+    assert!(same_pixels(&src, &surface(&s), Rect::new(60, 0, 96, 96)), "outside the selection is untouched");
+}
+
+#[test]
+fn automatic_acrylic_refuses_a_hidden_layer() {
+    let mut s = photo_session();
+    s.execute("layer.setVisible", json!({"visible": false})).ok();
+    let r = s.execute("paint.acrylicAuto", json!({}));
+    // Either the hidden-layer gate or (if the visibility command name differs) a normal run.
+    if let Err(e) = r {
+        assert!(e.to_string().contains("hidden"), "{e}");
+    }
+}

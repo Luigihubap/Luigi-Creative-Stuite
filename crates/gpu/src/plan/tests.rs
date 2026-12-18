@@ -604,3 +604,20 @@ fn paint_thickness_falls_back_to_the_cpu_and_plain_layers_stay_on_the_gpu() {
     d.layers[1].paint_height = None;
     assert!(plan(&d).is_ok(), "removing the thickness returns the layer to the GPU");
 }
+
+/// Luigi Art's canvas texture and colour are drawn by the CPU compositor: such a document falls back to the CPU,
+/// and a plain white canvas (or a bare scale change on it) stays on the GPU.
+#[test]
+fn canvas_texture_falls_back_to_the_cpu_and_plain_white_stays_on_the_gpu() {
+    let mut d = Document::with_background("t", Size::new(8, 8), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    assert!(plan(&d).is_ok());
+    d.canvas_surface.scale = 250.0;
+    assert!(plan(&d).is_ok(), "a bare scale change on plain white changes nothing on screen");
+    d.canvas_surface.texture = labsgraphics_doc::CanvasTexture::RoughCanvas;
+    let error = plan(&d).unwrap_err();
+    assert!(error.0.contains("canvas texture") && error.0.contains("CPU"), "{}", error.0);
+    d.canvas_surface = labsgraphics_doc::CanvasSurface { color: Some([245, 230, 200]), ..Default::default() };
+    assert!(plan(&d).is_err(), "a paper colour is drawn on the CPU too");
+    d.canvas_surface = Default::default();
+    assert!(plan(&d).is_ok());
+}

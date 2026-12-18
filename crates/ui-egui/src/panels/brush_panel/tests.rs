@@ -124,6 +124,7 @@ fn edit_section(i: usize, b: &mut BrushSettings) {
                 load_after_stroke: false,
                 clean_after_stroke: false,
                 solid_colors_only: true,
+                ..Default::default()
             };
         }
         7 => {

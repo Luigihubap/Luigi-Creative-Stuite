@@ -31,6 +31,21 @@ impl Relief {
         }
         let mut heights = Vec::new();
         height.read_region_into(grown, &mut heights);
+        // Luigi Art: the paper's tooth lifts and sinks the paint where there is paint, so Impasto relief follows the
+        // paper as well as the paint's own thickness. A flat paper (Plain White) changes nothing.
+        if let Some(doc) = cx.doc {
+            let paper = doc.canvas_surface.clamped();
+            let strength = paper.texture_strength();
+            if strength > 0.0 {
+                let gw = (grown.width() as usize).max(1);
+                for (i, h) in heights.iter_mut().enumerate() {
+                    if *h > 0.0 {
+                        let (x, y) = (grown.x0 + (i % gw) as i32, grown.y0 + (i / gw) as i32);
+                        *h = (*h + (paper.height(x, y) - 0.5) * 0.15 * strength * h.min(1.0)).max(0.0);
+                    }
+                }
+            }
+        }
         Some(Relief { heights, light })
     }
 

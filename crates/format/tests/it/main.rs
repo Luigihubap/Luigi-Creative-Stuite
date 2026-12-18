@@ -3,6 +3,7 @@
 mod analysis;
 mod autosave;
 mod camera_raw_roundtrip;
+mod canvas_surface_roundtrip;
 mod channel_mixer_cmyk;
 mod common;
 mod corruption;

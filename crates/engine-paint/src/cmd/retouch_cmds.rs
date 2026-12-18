@@ -146,6 +146,46 @@ fn set_paint_lighting(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(json!({"azimuth": light.azimuth, "elevation": light.elevation, "relief": light.relief}))
 }
 
+/// Luigi Art's canvas surface (texture, colour, scale): the paper under the layers. Only the view and the export
+/// change (no layer pixel is touched) and the change is its own history step. Any field left out keeps its value;
+/// `color` is `"#rrggbb"`, or `"default"` / `null` for the default (white).
+fn set_canvas_surface(s: &mut Session, p: &Value) -> Result<Value> {
+    const NAME: &str = "paint.setCanvasSurface";
+    let cur = s.active().map(|d| d.doc.canvas_surface).ok_or_else(|| bad(NAME, "no document open"))?;
+    let texture = match p.get("texture") {
+        None => cur.texture,
+        Some(v) => v.as_str().and_then(labsgraphics_doc::CanvasTexture::from_id).ok_or_else(|| bad(NAME, "texture must be one of watercolor, roughCanvas, coldPressed, hotPressed, handmade, washi, smoothPaper, plainWhite"))?,
+    };
+    let color = match p.get("color") {
+        None => cur.color,
+        Some(Value::Null) => None,
+        Some(Value::String(c)) if c == "default" => None,
+        Some(Value::String(c)) => Some(parse_hex_rgb(c).ok_or_else(|| bad(NAME, "color must be \"#rrggbb\" or \"default\""))?),
+        Some(_) => return Err(bad(NAME, "color must be \"#rrggbb\" or \"default\"")),
+    };
+    if let Some(v) = p.get("scale")
+        && !v.as_f64().is_some_and(f64::is_finite)
+    {
+        return Err(bad(NAME, "scale must be a number"));
+    }
+    let surface = labsgraphics_doc::CanvasSurface { texture, color, scale: num(p, "scale", cur.scale) }.clamped();
+    s.edit("Canvas Texture", |doc, _| {
+        doc.canvas_surface = surface;
+        Ok(())
+    })?;
+    let hex = surface.color.map(|c| format!("#{:02x}{:02x}{:02x}", c[0], c[1], c[2]));
+    Ok(json!({"texture": surface.texture.id(), "color": hex, "scale": surface.scale}))
+}
+
+fn parse_hex_rgb(s: &str) -> Option<[u8; 3]> {
+    let h = s.strip_prefix('#')?;
+    if h.len() != 6 || !h.is_ascii() {
+        return None;
+    }
+    let b = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([b(0)?, b(2)?, b(4)?])
+}
+
 fn flag(p: &Value, k: &str, d: bool) -> bool {
     p.get(k).and_then(Value::as_bool).unwrap_or(d)
 }
@@ -476,6 +516,16 @@ pub fn specs() -> Vec<CommandSpec> {
             params: r#"{"azimuth":0..360 degrees=135 (where the light comes from, anticlockwise from the right),"elevation":5..90 degrees=50 (light height; 90 = straight on, no relief),"relief":0..400 %=100 (how deep the paint thickness looks; 0 = flat)}"#,
             enabled: has_document,
             run: set_paint_lighting,
+            journal: true,
+        },
+        CommandSpec {
+            id: "paint.setCanvasSurface",
+            label: "Canvas Texture",
+            menu: &[],
+            shortcut: None,
+            params: r##"{"texture":"watercolor|roughCanvas|coldPressed|hotPressed|handmade|washi|smoothPaper|plainWhite"=plainWhite (the paper surface),"color":"#rrggbb" or "default" (the paper colour),"scale":10..400 %=100 (texture size)}"##,
+            enabled: has_document,
+            run: set_canvas_surface,
             journal: true,
         },
         CommandSpec {

@@ -12,6 +12,7 @@ pub mod adjust;
 pub mod advanced;
 pub mod analysis;
 pub mod blend_if;
+pub mod canvas_surface;
 pub mod comps;
 pub mod effects;
 pub mod frame;
@@ -41,6 +42,7 @@ pub use effects::{
 };
 pub use frame::Frame;
 pub use mode::{ColorIndices, ColorTable, Duotone, DuotoneInk, StackMode};
+pub use canvas_surface::{CanvasSurface, CanvasTexture};
 pub use paint_light::{PaintLight, paint_height_format};
 pub use pattern::Pattern;
 pub use labsgraphics_color::{BlendMode, Color, ColorMode, PixelFormat, SampleType};
@@ -976,6 +978,8 @@ pub struct Document {
     pub global_light: GlobalLight,
     /// Stage 2: how the paint thickness of raster layers is lit (direction, height, relief).
     pub paint_light: PaintLight,
+    /// Luigi Art's canvas texture, colour and scale: the paper under the layers.
+    pub canvas_surface: CanvasSurface,
     /// Saved paths (Paths panel), top to bottom.
     pub paths: Vec<NamedPath>,
     /// The (unsaved) work path.
@@ -1079,6 +1083,7 @@ impl Document {
             metadata: Metadata::default(),
             global_light: GlobalLight::default(),
             paint_light: PaintLight::default(),
+            canvas_surface: CanvasSurface::default(),
             paths: Vec::new(),
             work_path: None,
             clipping_path: None,

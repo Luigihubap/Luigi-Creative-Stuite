@@ -138,6 +138,10 @@ pub fn proxy_document(doc: &Document, k: u32) -> Document {
 /// with it. Empty vector masks have constant coverage, including inversion and density.
 /// Nonempty paths can still anchor fill layouts even when their mask density is zero.
 pub fn proxy_faithful(doc: &Document) -> bool {
+    // Luigi Art: the paper's tooth is laid out in document pixels, so a shrunken proxy would draw it too coarse.
+    if doc.canvas_surface.affects_canvas() {
+        return false;
+    }
     // Hidden layers (and what they hold) are not composited, so they don't count.
     crate::visible_layers(&doc.layers).iter().all(|l| !crate::effects::has_effects(l) && l.vector_mask.as_ref().is_none_or(|v| !v.enabled || v.path.is_empty()))
 }
@@ -415,5 +419,13 @@ mod tests {
         assert_eq!(actual.rect, Rect::new(0, 0, 4, 4));
         let coverage = u16_coverage(0.25);
         assert_eq!(actual.px, vec![[coverage, 0.0, 1.0 - coverage, 1.0]; 16]);
+    }
+
+    #[test]
+    fn a_textured_canvas_is_not_reduced_through_a_proxy() {
+        let mut doc = two_colors(Size::new(8, 8), SampleType::U8);
+        assert!(proxy_faithful(&doc));
+        doc.canvas_surface = labsgraphics_doc::CanvasSurface { texture: labsgraphics_doc::CanvasTexture::RoughCanvas, color: None, scale: 100.0 };
+        assert!(!proxy_faithful(&doc), "the paper's tooth is in document pixels, so the thumbnail reduces the document itself");
     }
 }

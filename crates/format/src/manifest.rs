@@ -44,6 +44,9 @@ pub struct DocM {
     /// Stage 2 lighting of the paint thickness; missing in older files and when it is the default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paint_light: Option<labsgraphics_doc::PaintLight>,
+    /// Luigi Art canvas texture, colour and scale; missing in older files and when it is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas_surface: Option<labsgraphics_doc::CanvasSurface>,
     /// Saved paths (Paths panel).
     #[serde(default)]
     pub paths: Vec<NamedPathM>,

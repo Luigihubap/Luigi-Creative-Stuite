@@ -19,6 +19,7 @@ const GATED: &[&str] = &[
     "paint.stroke",
     "paint.pencil",
     "paint.mixerBrush",
+    "paint.acrylicAuto",
     "paint.colorReplacement",
     "paint.bucket",
     "paint.gradient",

@@ -242,6 +242,8 @@ fn doc_pixels_equal(a: &Document, b: &Document) -> bool {
         global_light,
         // Lights every layer's paint thickness, so a change recomposites everything.
         paint_light,
+        // Paper under every layer, so a change recomposites everything.
+        canvas_surface,
         paths: _,
         work_path: _,
         clipping_path: _,
@@ -273,6 +275,7 @@ fn doc_pixels_equal(a: &Document, b: &Document) -> bool {
         && channels.iter().zip(&b.channels).all(|(x, y)| alpha_channels_equal(x, y))
         && *global_light == b.global_light
         && *paint_light == b.paint_light
+        && *canvas_surface == b.canvas_surface
         && match (quick_mask, &b.quick_mask) {
             (None, None) => true,
             (Some(x), Some(y)) => alpha_channels_equal(x, y),
@@ -396,6 +399,8 @@ pub fn selection_only_change(a: &Document, b: &Document) -> bool {
         global_light: _,
         // Compared with the pixels (`doc_pixels_equal`).
         paint_light: _,
+        // Compared with the pixels (`doc_pixels_equal`).
+        canvas_surface: _,
         paths,
         work_path,
         clipping_path,
