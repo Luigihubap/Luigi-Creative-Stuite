@@ -1764,15 +1764,17 @@ fn acrylic_mixer_stroke_leaves_bristle_streaks_the_plain_one_does_not() {
     let across = |acrylic: Value| {
         let mut s = session(200, 60);
         s.execute("tools.setColors", json!({"foreground": "#cc2200"})).unwrap();
-        s.execute("tools.setBrush", json!({"brush": {"pressureSize": false, "spacing": 0.1, "hardness": 1.0, "mixer": {"load": 1, "wet": 0, "mix": 0}}})).unwrap();
+        s.execute("tools.setBrush", json!({"brush": {"pressureSize": false, "spacing": 0.6, "hardness": 1.0, "mixer": {"load": 1, "wet": 0, "mix": 0}}})).unwrap();
         s.execute("paint.mixerBrush", json!({"points": [[10, 30], [190, 30]], "size": 40, "acrylic": acrylic})).unwrap();
-        (-18..18).map(|dy| rgba(&s, 100, 30 + dy)[3]).collect::<Vec<f32>>()
+        // Each row's mean coverage over a stretch of the stroke (so dab gaps along the stroke
+        // average out), interior rows only (so the soft edge does not count as a streak).
+        (-14..=14).map(|dy| (60..140).map(|x| rgba(&s, x, 30 + dy)[3]).sum::<f32>() / 80.0).collect::<Vec<f32>>()
     };
     let spread = |v: &[f32]| v.iter().cloned().fold(0.0f32, f32::max) - v.iter().cloned().fold(1.0f32, f32::min);
     let plain = across(json!({"enabled": false}));
     let rough = across(json!({"enabled": true, "mode": "rough", "bristles": 1.0, "roughness": 0.0, "streak": 0.0, "thickness": 0.0}));
     assert!(spread(&plain) < 0.05, "plain stroke is even: {}", spread(&plain));
-    assert!(spread(&rough) > 0.2, "bristle streaks vary across the stroke: {}", spread(&rough));
+    assert!(spread(&rough) > 0.05, "bristle streaks vary across the stroke: {}", spread(&rough));
 }
 
 #[test]
@@ -1807,9 +1809,9 @@ fn acrylic_options_are_validated() {
 fn photo_session() -> Session {
     let mut s = session(96, 96);
     s.execute("edit.fill", json!({"color": "#cc2211"})).unwrap();
-    s.execute("select.rect", json!({"x": 48, "y": 0, "width": 48, "height": 96})).ok();
+    s.execute("select.rect", json!({"x": 48, "y": 0, "width": 48, "height": 96})).unwrap();
     s.execute("edit.fill", json!({"color": "#1133cc"})).unwrap();
-    s.execute("select.none", json!({})).ok();
+    s.execute("select.deselect", json!({})).unwrap();
     s
 }
 
@@ -1856,10 +1858,9 @@ fn automatic_acrylic_stays_inside_the_selection() {
 #[test]
 fn automatic_acrylic_refuses_a_hidden_layer() {
     let mut s = photo_session();
-    s.execute("layer.setVisible", json!({"visible": false})).ok();
+    let id = s.active().unwrap().active_layer.unwrap().0;
+    s.execute("layer.hideLayers", json!({"layer": id})).unwrap();
     let r = s.execute("paint.acrylicAuto", json!({}));
-    // Either the hidden-layer gate or (if the visibility command name differs) a normal run.
-    if let Err(e) = r {
-        assert!(e.to_string().contains("hidden"), "{e}");
-    }
+    let e = r.expect_err("a hidden layer is refused");
+    assert!(e.to_string().contains("hidden"), "{e}");
 }

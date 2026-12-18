@@ -27,7 +27,12 @@ fn settings(p: &Value) -> Result<AutoAcrylicSettings> {
     ] {
         if let Some(v) = p.get(key).filter(|v| !v.is_null()) {
             let n = v.as_f64().filter(|n| n.is_finite() && (range.0..=range.1).contains(n)).ok_or_else(|| bad(CMD, format!("`{key}` must be a number from {} to {}", range.0, range.1)))?;
-            map.insert(key.into(), json!(n));
+            // `layers` and `maxStrokes` are whole numbers in the settings struct.
+            if matches!(key, "layers" | "maxStrokes") {
+                map.insert(key.into(), json!(n.round() as u64));
+            } else {
+                map.insert(key.into(), json!(n));
+            }
         }
     }
     if let Some(seed) = p.get("seed").filter(|v| !v.is_null()) {
