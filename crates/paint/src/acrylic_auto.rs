@@ -82,6 +82,9 @@ struct Planned {
     color: [f32; 3],
     radius: f32,
     points: Vec<(f32, f32)>,
+    /// The photograph's colour at each point (with the stroke's jitter); Smooth paints a stroke as
+    /// short linked pieces that follow these, so colour changes gradually along it.
+    colors: Vec<[f32; 3]>,
 }
 
 type Rgb = [f32; 3];
@@ -149,11 +152,18 @@ fn gradient(img: &[Rgb], w: usize, h: usize) -> Vec<(f32, f32)> {
 
 /// Brush radii, largest first.
 pub fn radii(w: usize, h: usize, s: &AutoAcrylicSettings) -> Vec<f32> {
+    radii_for(w, h, s, false)
+}
+
+/// [`radii`] for a mode. Smooth works with smaller brushes (finer marks, nothing large enough to
+/// read as a flat patch); Rough keeps the broad brushes of bold bristle work.
+pub fn radii_for(w: usize, h: usize, s: &AutoAcrylicSettings, smooth: bool) -> Vec<f32> {
     let base = w.min(h) as f32;
+    let (big, small) = if smooth { (0.55, 0.8) } else { (1.0, 1.0) };
     let layers = s.layers.clamp(1, 6) as usize;
     let c = |v: f32| if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.5 };
-    let max_r = (base * (0.012 + 0.05 * c(s.stroke_size))).max(3.0);
-    let min_r = (base * (0.007 - 0.0055 * c(s.detail))).max(1.5).min(max_r);
+    let max_r = (base * (0.012 + 0.05 * c(s.stroke_size)) * big).max(3.0);
+    let min_r = (base * (0.007 - 0.0055 * c(s.detail)) * small).max(if smooth { 1.2 } else { 1.5 }).min(max_r);
     if layers == 1 {
         return vec![max_r];
     }
@@ -161,14 +171,17 @@ pub fn radii(w: usize, h: usize, s: &AutoAcrylicSettings) -> Vec<f32> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn plan_layer(refimg: &[Rgb], canvas: &[Rgb], alpha: &[f32], w: usize, h: usize, r: f32, s: &AutoAcrylicSettings, rng: &mut Lcg) -> Vec<Planned> {
+fn plan_layer(refimg: &[Rgb], canvas: &[Rgb], alpha: &[f32], w: usize, h: usize, r: f32, s: &AutoAcrylicSettings, smooth: bool, rng: &mut Lcg) -> Vec<Planned> {
     let grad = gradient(refimg, w, h);
-    let g = (r * 1.0).max(2.0) as usize;
+    // Smooth plants strokes on a finer grid and for smaller errors: many small corrections instead of
+    // a few big patches, which is what keeps facial detail.
+    let g = (r * if smooth { 0.8 } else { 1.0 }).max(2.0) as usize;
     let follow = s.edge_follow.clamp(0.0, 1.0);
-    let max_len = (3.0 + s.length.clamp(0.0, 1.0) * 14.0) as usize;
+    let max_len = ((3.0 + s.length.clamp(0.0, 1.0) * 14.0) * if smooth { 0.7 } else { 1.0 }) as usize;
     let step = (r * 0.8).max(1.0);
-    let thr = s.threshold.clamp(0.0, 1.0);
-    let jitter = s.colour_jitter.clamp(0.0, 1.0);
+    let thr = s.threshold.clamp(0.0, 1.0) * if smooth { 0.35 } else { 1.0 };
+    // Smooth keeps the per-stroke colour variation small: it is blended paint, not flecked paint.
+    let jitter = s.colour_jitter.clamp(0.0, 1.0) * if smooth { 0.4 } else { 1.0 };
     let mut out = Vec::new();
     let mut gy0 = 0;
     while gy0 < h {
@@ -194,8 +207,8 @@ fn plan_layer(refimg: &[Rgb], canvas: &[Rgb], alpha: &[f32], w: usize, h: usize,
             if cnt > 0.0 && sum / cnt > thr {
                 // Trace the stroke from the worst pixel along the isophote.
                 let base = refimg[at.1 * w + at.0];
-                let j = |c: f32, rng: &mut Lcg| (c * (1.0 + jitter * (rng.next() - 0.5) * 0.3)).clamp(0.0, 1.0);
-                let color = [j(base[0], rng), j(base[1], rng), j(base[2], rng)];
+                let jf = [1.0 + jitter * (rng.next() - 0.5) * 0.3, 1.0 + jitter * (rng.next() - 0.5) * 0.3, 1.0 + jitter * (rng.next() - 0.5) * 0.3];
+                let color = [(base[0] * jf[0]).clamp(0.0, 1.0), (base[1] * jf[1]).clamp(0.0, 1.0), (base[2] * jf[2]).clamp(0.0, 1.0)];
                 let (mut x, mut y) = (at.0 as f32 + 0.5, at.1 as f32 + 0.5);
                 let mut pts = vec![(x, y)];
                 let mut prev = (0.0f32, 0.0f32);
@@ -237,7 +250,14 @@ fn plan_layer(refimg: &[Rgb], canvas: &[Rgb], alpha: &[f32], w: usize, h: usize,
                     let d = if prev == (0.0, 0.0) { (1.0, 0.0) } else { prev };
                     pts.push((x + d.0 * r * 0.5, y + d.1 * r * 0.5));
                 }
-                out.push(Planned { color, radius: r, points: pts });
+                let colors = pts
+                    .iter()
+                    .map(|&(px, py)| {
+                        let c = refimg[(py as i32).clamp(0, h as i32 - 1) as usize * w + (px as i32).clamp(0, w as i32 - 1) as usize];
+                        [(c[0] * jf[0]).clamp(0.0, 1.0), (c[1] * jf[1]).clamp(0.0, 1.0), (c[2] * jf[2]).clamp(0.0, 1.0)]
+                    })
+                    .collect();
+                out.push(Planned { color, radius: r, points: pts, colors });
             }
             gx0 += g;
         }
@@ -276,13 +296,16 @@ pub fn auto_acrylic(
     // Colour is straight (non-premultiplied); transparent pixels carry no colour of their own.
     let photo: Vec<Rgb> = raw.iter().map(|p| [p[0], p[1], p[2]]).collect();
 
-    let rs = radii(w, h, s);
+    let smooth = mixer.acrylic.mode == AcrylicMode::Smooth;
+    let rs = radii_for(w, h, s, smooth);
     let mut rng = Lcg(s.seed ^ 0x9E37_79B9_7F4A_7C15);
     let mut canvas = Surface::new(fmt);
     let mut cbuf = vec![[0.0f32; 4]; w * h];
 
     // Block-in: the photograph blurred at the size of the biggest brush.
-    let ground = blur(&photo, w, h, rs[0] * 1.5);
+    // Smooth keeps the block-in close to the photograph so no pale halo or lost structure is left for
+    // the strokes to fix; Rough starts from a loose, heavily blurred ground.
+    let ground = blur(&photo, w, h, rs[0] * if smooth { 0.8 } else { 1.5 });
     let mut data = vec![0.0f32; w * h * fmt.channels()];
     for (px, (g, a)) in data.chunks_exact_mut(fmt.channels()).zip(ground.iter().zip(&alpha)) {
         from_rgba_into(&fmt, [g[0], g[1], g[2], *a], px);
@@ -310,23 +333,26 @@ pub fn auto_acrylic(
         }
         canvas.read_rgba_into(bounds, &mut cbuf);
         let cur: Vec<Rgb> = cbuf.iter().map(|p| [p[0], p[1], p[2]]).collect();
-        let refimg = blur(&photo, w, h, r * 0.5);
-        let mut plan = plan_layer(&refimg, &cur, &alpha, w, h, r, s, &mut rng);
+        // Smooth's finest passes read the photograph almost unblurred so eyes, lips and edges survive.
+        let detail_pass = li as f32 / (rs.len().max(2) - 1) as f32;
+        let refimg = blur(&photo, w, h, r * if smooth { 0.5 - 0.12 * detail_pass } else { 0.5 });
+        let mut plan = plan_layer(&refimg, &cur, &alpha, w, h, r, s, smooth, &mut rng);
         // Thin evenly if the whole job would exceed the stroke budget.
         let remaining_layers = (rs.len() - li) as f32;
         let layer_cap = ((budget as f32) / remaining_layers).ceil() as usize;
         if plan.len() > layer_cap {
             let keep = layer_cap.max(1);
             let stride = plan.len() as f32 / keep as f32;
-            plan = (0..keep).map(|i| (i as f32 * stride) as usize).filter_map(|i| (i < plan.len()).then_some(i)).collect::<Vec<_>>().into_iter().map(|i| Planned { color: plan[i].color, radius: plan[i].radius, points: plan[i].points.clone() }).collect();
+            plan = (0..keep).map(|i| (i as f32 * stride) as usize).filter_map(|i| (i < plan.len()).then_some(i)).collect::<Vec<_>>().into_iter().map(|i| Planned { color: plan[i].color, radius: plan[i].radius, points: plan[i].points.clone(), colors: plan[i].colors.clone() }).collect();
         }
         let count = ((plan.len() as f32) * frac).ceil() as usize;
         let mut painted = 0;
         for p in plan.into_iter().take(count) {
             let mut stroke = Stroke { brush: brush.clone(), points: Vec::with_capacity(p.points.len()) };
             stroke.brush.size = (p.radius * 2.0).max(1.0);
-            stroke.brush.hardness = 0.75;
-            stroke.brush.spacing = 0.1;
+            // Smooth: a soft-edged tip so a stroke feathers into its neighbours; Rough: firmer edge.
+            stroke.brush.hardness = if smooth { 0.3 } else { 0.75 };
+            stroke.brush.spacing = if smooth { 0.12 } else { 0.1 };
             stroke.brush.opacity = 1.0;
             stroke.brush.flow = 1.0;
             stroke.brush.pressure_size = false;
@@ -339,15 +365,43 @@ pub fn auto_acrylic(
             let mut ms = m.clone();
             ms.wet = (mixer.wet * (1.0 - 0.5 * detail)).clamp(0.0, 1.0);
             ms.mix = (mixer.mix * (1.0 - 0.4 * detail)).clamp(0.0, 1.0);
-            for &(x, y) in &p.points {
-                stroke.points.push(StrokePoint::new(bounds.x0 as f64 + x as f64, bounds.y0 as f64 + y as f64, 1.0));
+            if smooth {
+                // Paint goes on as a glaze that builds up, and picks the canvas up generously except
+                // in the finest passes, which must keep detail.
+                ms.flow = 0.55;
+                ms.wet = (0.35 + 0.5 * (1.0 - detail)).max(mixer.wet * (1.0 - 0.5 * detail)).clamp(0.0, 1.0);
             }
-            let mut st = MixerState::default();
-            let color = stroke.brush.color;
-            st.load(color);
-            st.color = Some(color);
-            let dmg = apply_mixer_stroke_h(&mut canvas, None, &stroke, &ms, &mut st, None, false, heights.as_deref_mut()).map_err(|StrokeTooLarge| "a brush stroke was too large for the working budget".to_string())?;
-            report.damage = report.damage.union(&dmg);
+            let to_point = |&(x, y): &(f32, f32)| StrokePoint::new(bounds.x0 as f64 + x as f64, bounds.y0 as f64 + y as f64, 1.0);
+            if smooth && p.points.len() > 2 {
+                // One stroke painted as short linked pieces: each is loaded with the photograph's colour
+                // where it starts, while the pickup well carries over, so the colour changes
+                // gradually along the stroke and blends with what is already on the canvas.
+                let mut st = MixerState::default();
+                let mut i = 0;
+                while i + 1 < p.points.len() {
+                    let end = (i + 3).min(p.points.len() - 1);
+                    let c = p.colors[i];
+                    let color = [c[0], c[1], c[2], 1.0];
+                    st.load(color);
+                    st.color = Some(color);
+                    let mut piece = stroke.clone();
+                    piece.brush.color = color;
+                    piece.points = p.points[i..=end].iter().map(to_point).collect();
+                    let dmg = apply_mixer_stroke_h(&mut canvas, None, &piece, &ms, &mut st, None, false, heights.as_deref_mut()).map_err(|StrokeTooLarge| "a brush stroke was too large for the working budget".to_string())?;
+                    report.damage = report.damage.union(&dmg);
+                    i = end;
+                }
+            } else {
+                for pt in &p.points {
+                    stroke.points.push(to_point(pt));
+                }
+                let mut st = MixerState::default();
+                let color = stroke.brush.color;
+                st.load(color);
+                st.color = Some(color);
+                let dmg = apply_mixer_stroke_h(&mut canvas, None, &stroke, &ms, &mut st, None, false, heights.as_deref_mut()).map_err(|StrokeTooLarge| "a brush stroke was too large for the working budget".to_string())?;
+                report.damage = report.damage.union(&dmg);
+            }
             painted += 1;
         }
         budget = budget.saturating_sub(painted);
@@ -465,5 +519,37 @@ mod tests {
         assert_eq!(r.len(), 4);
         assert!(r.windows(2).all(|p| p[0] > p[1]));
         assert!(r[3] >= 1.5);
+    }
+
+    fn run_mode(mode: AcrylicMode, n: i32) -> (Surface, AutoReport) {
+        let src = photo(n);
+        let mut m = default_mixer();
+        m.acrylic.mode = mode;
+        let s = AutoAcrylicSettings { layers: 3, ..Default::default() };
+        auto_acrylic(&src, Rect::new(0, 0, n, n), &s, &m, &BrushSettings::default(), None).unwrap()
+    }
+
+    #[test]
+    fn smooth_uses_finer_brushes_and_stays_closer_to_the_photograph_than_rough() {
+        let s = AutoAcrylicSettings::default();
+        let (rs, rr) = (radii_for(800, 800, &s, true), radii_for(800, 800, &s, false));
+        assert!(rs[0] < rr[0] * 0.7 && rs[3] < rr[3], "{rs:?} {rr:?}");
+        assert_eq!(rr, radii(800, 800, &s), "Rough keeps the existing brush sizes");
+        let n = 64;
+        let src = photo(n);
+        let (sm, _) = run_mode(AcrylicMode::Smooth, n);
+        let (ro, _) = run_mode(AcrylicMode::Rough, n);
+        let (es, er) = (error(&sm, &src, n), error(&ro, &src, n));
+        assert!(es < er, "smooth {es} should hold the photograph better than rough {er}");
+        // And the two modes really render different pixels.
+        assert!(error(&sm, &ro, n) > 0.01);
+    }
+
+    #[test]
+    fn smooth_auto_painting_is_deterministic() {
+        let (a, ra) = run_mode(AcrylicMode::Smooth, 48);
+        let (b, rb) = run_mode(AcrylicMode::Smooth, 48);
+        assert_eq!(ra, rb);
+        assert_eq!(error(&a, &b, 48), 0.0);
     }
 }

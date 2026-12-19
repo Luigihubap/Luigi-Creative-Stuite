@@ -17,6 +17,15 @@
 //!   existing Impasto [`crate::impasto::HeightStroke`].
 //!
 //! The Automatic mode ([`crate::acrylic_auto`]) plans strokes and runs them through this same path.
+//!
+//! **Smooth and Rough are two different renderers, not two sets of slider values.**
+//! *Rough* is the bristle-and-tooth model above: lanes with their own paint load, a coverage that
+//! the canvas tooth breaks up as the brush dries, an opaque steep body curve.
+//! *Smooth* is a blending model: the lanes are fine, soft-edged hair fibres (smooth noise across the
+//! stroke, never hard-edged lanes) that vary how much canvas colour is dragged, not whether paint
+//! lands; the canvas weave is fine and only gently thins the paint; the body curve is a glaze that
+//! builds up gradually; and each dab smears the paint already on the canvas *behind* it forward along
+//! the stroke ([`DabFrame::smear`]), which is what removes visible stroke boundaries.
 
 use crate::impasto::{ImpastoMode, hash01, height_target};
 use serde::{Deserialize, Serialize};
@@ -85,6 +94,8 @@ pub struct Shaping {
     /// Canvas tooth cell size in px.
     pub tooth_cell: f32,
     pub rough: bool,
+    /// Smooth mode: the blending renderer (see the module docs).
+    pub smooth: bool,
 }
 
 impl AcrylicSettings {
@@ -101,8 +112,11 @@ impl AcrylicSettings {
             dry_rate: c(self.dry_rate),
             variation: c(self.variation),
             thickness: c(self.thickness),
-            tooth_cell: 1.5 + c(self.grain) * 4.5,
+            // Smooth uses a fine, subtle weave (about the grain of a primed linen canvas); Rough the
+            // coarse tooth that a drying bristle skips.
+            tooth_cell: if rough { 1.5 + c(self.grain) * 4.5 } else { 1.0 + c(self.grain) * 1.8 },
             rough,
+            smooth: !rough,
         }
     }
 }
@@ -118,13 +132,19 @@ pub struct DabFrame {
     pub along: f32,
     /// Width of one bristle lane, px.
     pub lane: f32,
+    /// Smooth mode: how far behind the dab (px, along the stroke) the paint is smeared from; 0 in Rough.
+    pub smear: f32,
 }
 
 impl DabFrame {
     pub fn new(s: &Shaping, dir: (f32, f32), seed: u32, radius: f32, travelled: f32, supply_dry: f32) -> Self {
         // Acrylic dries within a stroke length of ~60 tips at full Dry rate.
         let dry = s.dry_rate * (travelled / (radius.max(1.0) * 60.0)).min(1.0);
-        Self { dir, seed, dryness: dry.max(supply_dry).clamp(0.0, 1.0), along: travelled, lane: (radius / (4.0 + s.bristles * 10.0)).max(1.0) }
+        let r = radius.max(1.0);
+        // Rough: a handful of broad bristle lanes. Smooth: many hair-fine fibres.
+        let lane = if s.smooth { (r / (14.0 + s.bristles * 20.0)).max(0.7) } else { (r / (4.0 + s.bristles * 10.0)).max(1.0) };
+        let smear = if s.smooth { (r * (0.15 + 0.85 * s.streak) * 0.55).clamp(0.0, r * 0.6) } else { 0.0 };
+        Self { dir, seed, dryness: dry.max(supply_dry).clamp(0.0, 1.0), along: travelled, lane, smear }
     }
 }
 
@@ -158,6 +178,9 @@ pub struct PixelShape {
 
 /// Shape one pixel at world position (`x`, `y`) of a dab centred at (`cx`, `cy`).
 pub fn dab_pixel(s: &Shaping, f: &DabFrame, cx: f32, cy: f32, x: f32, y: f32) -> PixelShape {
+    if s.smooth {
+        return dab_pixel_smooth(s, f, cx, cy, x, y);
+    }
     let (dx, dy) = (x - cx, y - cy);
     // Across the stroke: which bristle lane this pixel sits in. The lane is fixed relative to the
     // stroke path, so a lane keeps its load from dab to dab and the streaks run along the stroke.
@@ -183,12 +206,55 @@ pub fn dab_pixel(s: &Shaping, f: &DabFrame, cx: f32, cy: f32, x: f32, y: f32) ->
     PixelShape { cover, drag, profile }
 }
 
+
+/// Smooth mode: soft hair fibres and a fine canvas weave. Nothing here empties a pixel of paint; the
+/// fibres only decide how much of the smeared canvas colour a pixel takes up, and the weave thins the
+/// paint very slightly. (Rough's hard lanes and tooth skipping are what make strokes look blocky.)
+fn dab_pixel_smooth(s: &Shaping, f: &DabFrame, cx: f32, cy: f32, x: f32, y: f32) -> PixelShape {
+    let (dx, dy) = (x - cx, y - cy);
+    let across = dx * -f.dir.1 + dy * f.dir.0;
+    // Fibres: smooth value noise across the stroke (no lane edges), drifting slowly along it so a
+    // fibre fades in and out like a real hair line rather than running the whole stroke.
+    let fa = tooth(across / f.lane, f.along / (f.lane * 22.0), 1.0, f.seed ^ 0x0F1B);
+    let fb = tooth(across / (f.lane * 3.1), f.along / (f.lane * 60.0), 1.0, f.seed ^ 0x7A3C);
+    let fibre = (0.65 * fa + 0.35 * fb).clamp(0.0, 1.0);
+    let hair = s.bristles.clamp(0.0, 1.0);
+    // 1 = full paint, lower where a fibre is lightly loaded (a soft, small dip: at most ~25 %).
+    let load = 1.0 - 0.85 * hair * fibre;
+
+    // Weave: fine and world-fixed; a fresh brush fills it, a drying one thins slightly on the peaks.
+    let t = tooth(x, y, s.tooth_cell, 0xAC81_1C);
+    // Roughness 0 means no weave at all; any Roughness gives at least a faint one.
+    let weave_amp = if s.roughness > 0.0 { 0.03 + 0.6 * s.roughness } else { 0.0 };
+    let weave = 1.0 - weave_amp * (1.0 - t) * (0.5 + 0.5 * f.dryness);
+
+    // Lightly loaded fibres, and a drying brush, drag more of the canvas colour along.
+    let drag = (s.streak * (0.55 + 0.9 * (1.0 - load)) * (0.75 + 0.25 * f.dryness)).clamp(0.0, 1.0);
+    let profile = (0.30 + 0.45 * load + 0.25 * t).clamp(0.0, 1.0);
+    PixelShape { cover: (load * weave).clamp(0.0, 1.0), drag, profile }
+}
+
 /// The acrylic coverage curve: opaque paint covers faster than the plain mixer's linear mix.
 pub fn body_curve(k: f32, body: f32) -> f32 {
     if k <= 0.0 {
         return 0.0;
     }
     1.0 - (1.0 - k.clamp(0.0, 1.0)).powf(1.0 + 2.0 * body)
+}
+
+/// [`body_curve`] for a mode. Rough is opaque body paint; Smooth is a glaze that builds up gradually,
+/// so a stroke's edge feathers into what is under it instead of stopping like a cut-out.
+pub fn body_for(s: &Shaping, k: f32) -> f32 {
+    if s.smooth {
+        if k <= 0.0 {
+            return 0.0;
+        }
+        // Barely steeper than the plain mixer's linear mix, and never quite opaque in one dab.
+        let k = k.clamp(0.0, 1.0);
+        (1.0 - (1.0 - k).powf(1.0 + 0.6 * s.body)) * (0.9 + 0.1 * (1.0 - s.body))
+    } else {
+        body_curve(k, s.body)
+    }
 }
 
 /// Per-stroke colour drift of paint carried along the stroke (straight RGB), smooth in `along`.
@@ -212,7 +278,9 @@ pub fn thickness_after(s: &Shaping, shape: &PixelShape, load: f32, cur: f32, wei
         return cur;
     }
     let mode = if s.rough { ImpastoMode::Bristle } else { ImpastoMode::SoftBlend };
-    let target = height_target(mode, shape.profile * shape.cover.max(0.2), s.thickness, load, cur);
+    // Smooth leaves a thin film that only shows the weave and fibres; Rough builds real ridges.
+    let thickness = if s.smooth { s.thickness * 0.45 } else { s.thickness };
+    let target = height_target(mode, shape.profile * shape.cover.max(0.2), thickness, load, cur);
     (cur + (target - cur) * weight.clamp(0.0, 1.0)).clamp(0.0, 1.0)
 }
 
@@ -245,7 +313,7 @@ mod tests {
     fn dry_brush_skips_more_tooth_than_a_fresh_one() {
         let s = AcrylicSettings { mode: AcrylicMode::Rough, roughness: 1.0, bristles: 0.0, ..Default::default() }.shaping();
         let mean = |dry: f32| {
-            let f = DabFrame { dir: (1.0, 0.0), seed: 3, dryness: dry, along: 0.0, lane: 4.0 };
+            let f = DabFrame { dir: (1.0, 0.0), seed: 3, dryness: dry, along: 0.0, lane: 4.0, smear: 0.0 };
             let mut sum = 0.0;
             for y in 0..40 {
                 for x in 0..40 {
@@ -255,6 +323,40 @@ mod tests {
             sum / 1600.0
         };
         assert!(mean(1.0) < mean(0.0) - 0.1, "{} vs {}", mean(1.0), mean(0.0));
+    }
+
+
+    /// Smooth is a different renderer: it never drops paint out of a pixel, while Rough's lanes and
+    /// tooth do, and its cross-stroke variation is a fraction of Rough's.
+    #[test]
+    fn smooth_never_empties_paint_and_is_calmer_across_the_stroke_than_rough() {
+        let stats = |mode| {
+            let s = AcrylicSettings { mode, bristles: 1.0, roughness: 1.0, ..Default::default() }.shaping();
+            let f = DabFrame::new(&s, (1.0, 0.0), 11, 20.0, 300.0, 0.6);
+            let v: Vec<f32> = (0..40).flat_map(|y| (0..40).map(move |x| (x, y))).map(|(x, y)| dab_pixel(&s, &f, 20.0, 20.0, x as f32, y as f32).cover).collect();
+            let mean = v.iter().sum::<f32>() / v.len() as f32;
+            let sd = (v.iter().map(|c| (c - mean).powi(2)).sum::<f32>() / v.len() as f32).sqrt();
+            (v.iter().cloned().fold(1.0f32, f32::min), sd)
+        };
+        let (smooth_min, smooth_sd) = stats(AcrylicMode::Smooth);
+        let (rough_min, rough_sd) = stats(AcrylicMode::Rough);
+        assert!(smooth_min > 0.55, "smooth min cover {smooth_min}");
+        assert!(rough_min < smooth_min - 0.15, "rough {rough_min} vs smooth {smooth_min}");
+        assert!(smooth_sd * 2.0 < rough_sd, "smooth sd {smooth_sd} rough sd {rough_sd}");
+    }
+
+    #[test]
+    fn smooth_smears_from_behind_and_has_a_fine_weave_and_a_glaze_body() {
+        let sm = AcrylicSettings { mode: AcrylicMode::Smooth, ..Default::default() }.shaping();
+        let ro = AcrylicSettings { mode: AcrylicMode::Rough, ..Default::default() }.shaping();
+        let (fs, fr) = (DabFrame::new(&sm, (1.0, 0.0), 1, 20.0, 0.0, 0.0), DabFrame::new(&ro, (1.0, 0.0), 1, 20.0, 0.0, 0.0));
+        assert!(fs.smear > 1.0 && fr.smear == 0.0, "{} {}", fs.smear, fr.smear);
+        assert!(fs.lane < fr.lane, "fibres must be finer than bristle lanes: {} {}", fs.lane, fr.lane);
+        assert!(sm.tooth_cell < ro.tooth_cell);
+        // The glaze never goes fully opaque in one dab; the rough body does.
+        assert!(body_for(&sm, 1.0) < 0.999 && body_for(&ro, 1.0) > 0.999);
+        assert!(body_for(&sm, 0.4) < body_for(&ro, 0.4));
+        assert!(sm.smooth && !ro.smooth);
     }
 
     #[test]

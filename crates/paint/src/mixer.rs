@@ -13,7 +13,7 @@ use labsgraphics_raster::{Surface, from_rgba, from_rgba_into, to_rgba};
 use serde::{Deserialize, Serialize};
 
 use crate::Stroke;
-use crate::acrylic::{DabFrame, body_curve, dab_pixel};
+use crate::acrylic::{DabFrame, body_for, dab_pixel};
 use crate::impasto::hash01;
 use crate::retouch::{StrokeTooLarge, alpha_index, apply_dab_stroke, over_native};
 use labsgraphics_geom::Rect;
@@ -436,6 +436,22 @@ pub fn apply_mixer_dab_region_h(
         let paint_ref: &[f32] = drifted.as_deref().unwrap_or(&paint);
         let mut dragged = vec![0.0f32; n];
         let load_frac = amount.clamp(0.0, 1.0);
+        // Smooth mode smears the paint already on the canvas behind the dab forward. It reads a copy
+        // of the dab's rectangle taken before this dab paints, so the smear never feeds on itself.
+        let (rw, rh) = ((r.x1 - r.x0).max(0) as usize, (r.y1 - r.y0).max(0) as usize);
+        let smear_src: Option<Vec<f32>> = match (&acr, &frame) {
+            (Some(a), Some(f)) if a.smooth && f.smear > 0.0 && wet > 0.0 && state.spatial.is_none() && rw * rh > 0 => {
+                let src = sample.unwrap_or(&*work);
+                let mut v = Vec::with_capacity(rw * rh * n);
+                for y in r.y0..r.y1 {
+                    for x in r.x0..r.x1 {
+                        v.extend_from_slice(src.px(x, y));
+                    }
+                }
+                Some(v)
+            }
+            _ => None,
+        };
         for y in r.y0..r.y1 {
             for x in r.x0..r.x1 {
                 let mut k = fp.at(x, y) * dep;
@@ -445,7 +461,7 @@ pub fn apply_mixer_dab_region_h(
                 let mut shape = None;
                 if let (Some(a), Some(f)) = (&acr, &frame) {
                     let sh = dab_pixel(a, f, fp.dab.center.x as f32, fp.dab.center.y as f32, x as f32 + 0.5, y as f32 + 0.5);
-                    k = body_curve(k * sh.cover, a.body);
+                    k = body_for(a, k * sh.cover);
                     shape = Some(sh);
                 }
                 if k <= 0.0 {
@@ -476,11 +492,24 @@ pub fn apply_mixer_dab_region_h(
                     let t = sh.drag * wet;
                     dragged.copy_from_slice(paint_ref);
                     if t > 0.0 {
-                        let cpx = sample.unwrap_or(&*work).px(x, y);
-                        let al = a_alpha(cpx, a_index(&fmt));
-                        let t = (t * al).clamp(0.0, 1.0);
-                        for c in 0..nc {
-                            dragged[c] += (cpx[c] - dragged[c]) * t;
+                        if let (Some(src), Some(f)) = (&smear_src, &frame) {
+                            // Smooth: take the colour from behind the dab, along the stroke.
+                            let sx = ((x as f32 + 0.5 - f.dir.0 * f.smear).floor() as i32).clamp(r.x0, r.x1 - 1);
+                            let sy = ((y as f32 + 0.5 - f.dir.1 * f.smear).floor() as i32).clamp(r.y0, r.y1 - 1);
+                            let o = ((sy - r.y0) as usize * rw + (sx - r.x0) as usize) * n;
+                            let cpx = &src[o..o + n];
+                            let al = a_alpha(cpx, a_index(&fmt));
+                            let t = (t * al).clamp(0.0, 1.0);
+                            for c in 0..nc {
+                                dragged[c] += (cpx[c] - dragged[c]) * t;
+                            }
+                        } else {
+                            let cpx = sample.unwrap_or(&*work).px(x, y);
+                            let al = a_alpha(cpx, a_index(&fmt));
+                            let t = (t * al).clamp(0.0, 1.0);
+                            for c in 0..nc {
+                                dragged[c] += (cpx[c] - dragged[c]) * t;
+                            }
                         }
                     }
                     over_native(&fmt, work.px_mut(x, y), &dragged, k, lock_transparency);
