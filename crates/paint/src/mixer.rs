@@ -68,6 +68,8 @@ pub struct MixerSettings {
     pub solid_colors_only: bool,
     /// Acrylic Blend Brush behaviour (bristle streaks, tooth, drag, drying, thickness). Off = plain Mixer Brush.
     pub acrylic: crate::acrylic::AcrylicSettings,
+    /// Graphite Pencil behaviour (grades, paper tooth, deposition, hatching). Off = Mixer Brush / Acrylic as before.
+    pub graphite: crate::graphite::GraphiteSettings,
 }
 
 impl Default for MixerSettings {
@@ -82,6 +84,7 @@ impl Default for MixerSettings {
             load_after_stroke: true,
             solid_colors_only: false,
             acrylic: crate::acrylic::AcrylicSettings::default(),
+            graphite: crate::graphite::GraphiteSettings::default(),
         }
     }
 }
@@ -94,7 +97,8 @@ impl MixerSettings {
 
     /// Whether this dab can update the pickup well from the canvas.
     pub fn samples_canvas(&self, dab: &crate::Dab) -> bool {
-        self.effective_wet(dab) > 0.0
+        // Graphite lays density on the layer under the pencil; it never picks colour up.
+        !self.graphite.enabled && self.effective_wet(dab) > 0.0
     }
 }
 
@@ -326,6 +330,11 @@ pub fn apply_mixer_dab_region_h(
     lock_transparency: bool,
     mut heights: Option<&mut crate::impasto::HeightStroke>,
 ) {
+    // Graphite Pencil: the same dabs, a different deposit (density on paper, not mixed colour).
+    if m.graphite.enabled {
+        crate::graphite::apply_dab(work, fp, fmt, m, state, lock_transparency);
+        return;
+    }
     let n = fmt.channels();
     let a = alpha_index(&fmt);
     let nc = fmt.mode.color_channels();

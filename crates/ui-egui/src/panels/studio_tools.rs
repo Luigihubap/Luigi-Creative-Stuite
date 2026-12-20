@@ -22,10 +22,11 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     if tab == 0 {
         // Each button picks the real tool (the same choice as the tool strip); the active tool shows selected.
-        const TOOLS: [(&str, &str, crate::state::Tool); 10] = [
+        const TOOLS: [(&str, &str, crate::state::Tool); 11] = [
             ("Pencil", "Pencil Tool", crate::state::Tool::Pencil),
             ("Brush", "Brush Tool", crate::state::Tool::Brush),
             ("Acrylic", "Acrylic Blend Brush — paints while picking up and mixing colours from the canvas, with bristle streaks, canvas tooth, drying and paint thickness (Mixer Brush engine, Acrylic on). Options and Automatic Acrylic Painting are below.", crate::state::Tool::MixerBrush),
+            ("Graphite", "Graphite Pencil — real graphite on paper: H to 8B grades, organic paper tooth, pressure and tilt, build-up, hatching. Manual Sketch, Automatic Sketch from a photograph and manual shading controls are below (Mixer Brush engine, Graphite on).", crate::state::Tool::MixerBrush),
             ("Smudge", "Smudge Tool (use Bristles in its options for streaky brush marks)", crate::state::Tool::Smudge),
             ("Blur", "Blur Tool", crate::state::Tool::Blur),
             ("Eraser", "Eraser Tool", crate::state::Tool::Eraser),
@@ -35,13 +36,15 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             ("Pen", "Pen Tool", crate::state::Tool::Pen),
         ];
         let current = app.ui.tool;
-        let acrylic_on = app.session.tools.brush.mixer.acrylic.enabled;
+        let graphite_on = app.session.tools.brush.mixer.graphite.enabled;
+        let acrylic_on = app.session.tools.brush.mixer.acrylic.enabled && !graphite_on;
         let mut picked: Option<(&str, crate::state::Tool)> = None;
         egui::Grid::new(tab_id.with("grid")).spacing([4.0, 4.0]).show(ui, |ui| {
             for (i, (label, hover, tool)) in TOOLS.iter().enumerate() {
                 // Acrylic is the Mixer Brush engine with its Acrylic options on, so only it shows selected then.
                 let on = match *label {
                     "Acrylic" => current == *tool && acrylic_on,
+                    "Graphite" => current == *tool && graphite_on,
                     _ => current == *tool,
                 };
                 let button = egui::Button::new(egui::RichText::new(*label).size(11.0)).selected(on);
@@ -55,9 +58,16 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         });
         if let Some((label, tool)) = picked {
             crate::tool_memory::select(app, tool);
-            if label == "Acrylic" && !app.session.tools.brush.mixer.acrylic.enabled {
-                app.session.tools.brush.mixer.acrylic.enabled = true;
-                app.session.tools.brush_changed();
+            if label == "Graphite" {
+                use_graphite(app, ui);
+            } else if label == "Acrylic" {
+                leave_graphite(app, ui);
+                if !app.session.tools.brush.mixer.acrylic.enabled {
+                    app.session.tools.brush.mixer.acrylic.enabled = true;
+                    app.session.tools.brush_changed();
+                }
+            } else if app.session.tools.brush.mixer.graphite.enabled && tool == crate::state::Tool::MixerBrush {
+                leave_graphite(app, ui);
             }
         }
     } else {
@@ -89,7 +99,11 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         tools.brush.flow = (blend / 100.0).clamp(0.0, 1.0);
         tools.brush_changed();
     }
-    acrylic_section(app, ui);
+    if app.session.tools.brush.mixer.graphite.enabled {
+        graphite_section(app, ui);
+    } else {
+        acrylic_section(app, ui);
+    }
 }
 
 /// Session settings of the Automatic Acrylic Painting button (they are not part of the brush).
@@ -190,5 +204,192 @@ fn acrylic_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             Ok(r) => app.ui.status = format!("Acrylic painting: {} strokes", r.get("strokes").and_then(|v| v.as_u64()).unwrap_or(0)),
             Err(e) => app.ui.status = e,
         }
+    }
+}
+
+/// Pencil-like starting values for the brush when Graphite is picked, so the pencil responds to
+/// pressure and tilt (and, with a mouse, to simulated pressure) out of the box. The brush it
+/// replaces is remembered and comes back with Acrylic or the plain Mixer Brush.
+fn use_graphite(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    let id = egui::Id::new("graphite_previous_brush");
+    let b = &mut app.session.tools.brush;
+    if !b.mixer.graphite.enabled {
+        ui.data_mut(|d| d.insert_temp(id, b.clone()));
+        b.mixer.graphite.enabled = true;
+        b.mixer.acrylic.enabled = false;
+        b.size = 6.0;
+        b.hardness = 0.5;
+        b.spacing = 0.08;
+        b.flow = 0.9;
+        b.pressure_size = true;
+        b.pressure_opacity = true;
+        b.mouse_pressure = 0.6;
+        b.smoothing.amount = 0.2;
+        // A tilted pen lays the side of the lead flat.
+        b.shape_dynamics.enabled = true;
+        b.shape_dynamics.brush_projection = true;
+        app.session.tools.brush_changed();
+    }
+}
+
+/// Switch Graphite off and give the brush back the way it was before Graphite was picked.
+fn leave_graphite(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    let id = egui::Id::new("graphite_previous_brush");
+    let cur = app.session.tools.brush.clone();
+    if !cur.mixer.graphite.enabled {
+        return;
+    }
+    let mut next = ui.data_mut(|d| d.get_temp(id)).unwrap_or_else(|| cur.clone());
+    next.color = cur.color;
+    next.background = cur.background;
+    next.erase = cur.erase;
+    next.seed = cur.seed;
+    next.mixer.graphite = cur.mixer.graphite.clone();
+    next.mixer.graphite.enabled = false;
+    app.session.tools.brush = next;
+    app.session.tools.brush_changed();
+}
+
+/// Session settings of the Automatic Sketch button (they are not part of the brush).
+#[derive(Clone)]
+struct SketchUi {
+    detail: f32,
+    sensitivity: f32,
+    darkness: f32,
+    thickness: f32,
+    construction: f32,
+    seed: u64,
+    hide_reference: bool,
+    reference: Option<u64>,
+}
+
+impl Default for SketchUi {
+    fn default() -> Self {
+        let d = paint::graphite_auto::AutoGraphiteSettings::default();
+        Self {
+            detail: d.detail,
+            sensitivity: d.edge_sensitivity,
+            darkness: d.line_darkness,
+            thickness: d.line_thickness,
+            construction: d.construction,
+            seed: d.seed,
+            hide_reference: false,
+            reference: None,
+        }
+    }
+}
+
+/// The Graphite Pencil options: Manual Sketch (with the manual shading controls) or Automatic Sketch.
+fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    use paint::graphite::{PaperTexture, PencilGrade, ShadeStyle};
+    ui.add_space(8.0);
+    ui.separator();
+    ui.label(egui::RichText::new("Graphite Pencil").strong());
+    let mode_id = ui.id().with("graphite_mode");
+    let mut auto_mode: bool = ui.data_mut(|d| d.get_temp(mode_id)).unwrap_or(false);
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut auto_mode, false, "Manual Sketch").on_hover_text("Draw and shade with the mouse or a graphics tablet");
+        ui.selectable_value(&mut auto_mode, true, "Automatic Sketch").on_hover_text("Generate a pencil outline from a photograph on a new layer. Outlines only: all shading stays yours");
+    });
+    ui.data_mut(|d| d.insert_temp(mode_id, auto_mode));
+
+    if !auto_mode {
+        let before = app.session.tools.brush.mixer.graphite.clone();
+        let mut g = before.clone();
+        ui.label("Pencil grade");
+        ui.horizontal_wrapped(|ui| {
+            for grade in PencilGrade::ALL {
+                ui.selectable_value(&mut g.grade, grade, grade.label()).on_hover_text("Harder grades are lighter and show the paper; softer grades are darker and fill it");
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Line");
+            for (label, v) in [("Light", 0.3), ("Medium", 0.62), ("Dark", 0.92)] {
+                if ui.selectable_label((g.darkness - v).abs() < 0.04, label).clicked() {
+                    g.darkness = v;
+                }
+            }
+        });
+        percent(ui, &mut g.darkness, "Darkness", "How hard the pencil is pressed");
+        percent(ui, &mut g.opacity, "Opacity", "The most graphite the pencil may leave, as a share of its grade's darkest");
+        percent(ui, &mut g.grain, "Grain", "How deeply the paper's tooth shows through the graphite");
+        percent(ui, &mut g.grain_size, "Grain size", "Size of the paper's tooth (raise it for high-resolution pages)");
+        percent(ui, &mut g.variation, "Stroke variation", "Pressure wobble along a stroke and difference between strokes");
+        ui.horizontal(|ui| {
+            ui.label("Texture");
+            ui.selectable_value(&mut g.texture, PaperTexture::Smooth, "Smooth").on_hover_text("Fine, shallow tooth");
+            ui.selectable_value(&mut g.texture, PaperTexture::Natural, "Natural").on_hover_text("Ordinary drawing paper");
+            ui.selectable_value(&mut g.texture, PaperTexture::Rough, "Rough").on_hover_text("Coarse, deep tooth");
+        });
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("Manual Shading").strong());
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut g.shading, ShadeStyle::Line, "Sketch").on_hover_text("Sharp point for lines and details");
+            ui.selectable_value(&mut g.shading, ShadeStyle::Soft, "Soft").on_hover_text("Broad, airy graphite for smooth transitions");
+            ui.selectable_value(&mut g.shading, ShadeStyle::Dense, "Dense").on_hover_text("Heavy graphite that fills the paper's tooth");
+            ui.selectable_value(&mut g.shading, ShadeStyle::Hatch, "Hatch").on_hover_text("Parallel pencil lines");
+            ui.selectable_value(&mut g.shading, ShadeStyle::CrossHatch, "Cross-hatch").on_hover_text("Two crossing sets of pencil lines");
+        });
+        percent(ui, &mut g.buildup, "Build-up", "How fast repeated strokes darken the graphite");
+        if matches!(g.shading, ShadeStyle::Hatch | ShadeStyle::CrossHatch) {
+            ui.checkbox(&mut g.follow_stroke, "Hatch along the stroke").on_hover_text("On: lines follow the way you draw. Off: lines run at the fixed angle below");
+            if !g.follow_stroke {
+                ui.add(egui::Slider::new(&mut g.hatch_angle, 0.0..=180.0).suffix("°").text("Hatch angle"));
+            }
+            percent(ui, &mut g.hatch_spacing, "Line spacing", "Distance between hatch lines");
+        }
+        if g != before {
+            app.session.tools.brush.mixer.graphite = g;
+            app.session.tools.brush_changed();
+        }
+        ui.label(egui::RichText::new("Size and Blend are above. A graphics pen's pressure and tilt are used; with a mouse, pressure is simulated.").size(10.0).weak());
+    } else {
+        let id = ui.id().with("graphite_auto_ui");
+        let mut s: SketchUi = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
+        ui.label(egui::RichText::new("Draws outlines only, on a new transparent layer above the active (reference) layer. Nothing is shaded or coloured.").size(10.0).weak());
+        percent(ui, &mut s.detail, "Detail", "Low: only the big contours. High: eyes, lips, braids");
+        percent(ui, &mut s.sensitivity, "Edge sensitivity", "How readily weak edges become lines");
+        percent(ui, &mut s.darkness, "Line darkness", "How dark the pencil lines are");
+        percent(ui, &mut s.thickness, "Line thickness", "Fine to bold lines");
+        percent(ui, &mut s.construction, "Construction marks", "Faint block-in lines and overshoots, like a prepared sketch");
+        let mut seed = s.seed as f32;
+        ui.add(egui::DragValue::new(&mut seed).range(0.0..=99999.0).prefix("Seed "));
+        s.seed = seed as u64;
+        ui.checkbox(&mut s.hide_reference, "Hide the reference when done");
+        let enabled = app.session.active().is_some();
+        if ui
+            .add_enabled(enabled, egui::Button::new("Generate pencil sketch"))
+            .on_hover_text("Sketches the active layer's photograph on a new layer, inside the selection if there is one. One Undo step. The lines can be erased, corrected and redrawn with the Graphite pencil and the Eraser.")
+            .clicked()
+        {
+            let reference = app.session.active().and_then(|d| d.active_layer).map(|l| l.0 as u64);
+            let g = &app.session.tools.brush.mixer.graphite;
+            let params = serde_json::json!({
+                "detail": s.detail, "edgeSensitivity": s.sensitivity, "lineDarkness": s.darkness, "lineThickness": s.thickness,
+                "construction": s.construction, "seed": s.seed, "hideReference": s.hide_reference,
+                "graphite": { "grade": g.grade, "texture": g.texture, "grain": g.grain, "grainSize": g.grain_size, "variation": g.variation },
+            });
+            match app.run("paint.graphiteAuto", params) {
+                Ok(r) => {
+                    s.reference = reference;
+                    app.ui.status = format!("Pencil sketch: {} strokes on a new layer", r.get("strokes").and_then(|v| v.as_u64()).unwrap_or(0));
+                }
+                Err(e) => app.ui.status = e,
+            }
+        }
+        // Show or hide the photograph the sketch was made from.
+        if let Some(reference) = s.reference {
+            let shown = app.session.active().and_then(|d| d.doc.layer(labsgraphics_doc::LayerId(reference as _)).map(|l| l.visible));
+            if let Some(shown) = shown {
+                let label = if shown { "Hide reference photo" } else { "Show reference photo" };
+                if ui.button(label).clicked() {
+                    let cmd = if shown { "layer.hideLayers" } else { "layer.showLayers" };
+                    if let Err(e) = app.run(cmd, serde_json::json!({ "layer": reference })) {
+                        app.ui.status = e;
+                    }
+                }
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(id, s));
     }
 }

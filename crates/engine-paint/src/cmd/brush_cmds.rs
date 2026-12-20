@@ -848,6 +848,7 @@ fn pct(p: &Value, k: &str, d: f32) -> f32 {
 
 pub mod mixer_live;
 mod acrylic_auto;
+mod graphite_auto;
 fn mixer_brush(s: &mut Session, p: &Value) -> Result<Value> {
     mixer_live::run(s, p)
 }
@@ -1506,9 +1507,17 @@ pub fn specs() -> Vec<CommandSpec> {
             true
         ),
         spec!(
+            "paint.graphiteAuto",
+            "Automatic Pencil Sketch",
+            r##"{"layer":id? (the reference raster layer; default the active one),"detail":0..1=0.55 (0 only the big contours .. 1 eyes, lips, braids),"edgeSensitivity":0..1=0.5,"lineDarkness":0..1=0.65,"lineThickness":0..1=0.45,"construction":0..1=0.5 (faint block-in lines and overshoots),"seed":u64=1,"maxStrokes":1..200000=80000,"name":string="Graphite Sketch","hideReference":bool=false,"graphite":{"grade":"H"|"HB"|"2B"|"4B"|"6B"|"8B","texture":"smooth"|"natural"|"rough","grain":0..1,"grainSize":0..1,"variation":0..1,"opacity":0..1}? (overrides the brush's Graphite options)} → {"layer":id (the new sketch layer),"damage":[x,y,w,h],"strokes":n,"chains":n,"construction":n} (draws ONLY pencil outlines and construction marks on a new transparent layer above the reference, inside the selection if any, as one history step; the reference is never changed; the lines are ordinary pixels you can erase, correct and redraw; no shading, tone or colour is added; deterministic for its seed; at most 25 megapixels)"##,
+            has_paintable,
+            graphite_auto::run,
+            true
+        ),
+        spec!(
             "paint.mixerBrush",
             "Mixer Brush",
-            r##"{"points":[…] (long segments are interpolated),"brush":{…}?,"preset":name?,"size":0.5..5000 px?,"wet":0..100=brush.mixer.wet,"load":0..100=brush.mixer.load,"mix":0..100=brush.mixer.mix,"flow":0..100=brush.mixer.flow,"color":"#rrggbb"?=foreground,"sampleAllLayers":bool=brush.mixer.sampleAllLayers,"acrylic":{"enabled":bool,"mode":"smooth"|"rough","bristles":0..1,"roughness":0..1,"body":0..1,"streak":0..1,"dryRate":0..1,"variation":0..1,"thickness":0..1,"grain":0..1}=brush.mixer.acrylic (Acrylic Blend Brush: bristle streaks, canvas tooth, drying, paint thickness),"cleanAfterStroke":bool=brush.mixer.cleanAfterStroke,"loadAfterStroke":bool=brush.mixer.loadAfterStroke,"seed":u64?,"mixerState":{reservoir,amount,pickup,spatial,color} (optional captured replay state; spatial is null or 4096 RGBA colors)}"##,
+            r##"{"points":[…] (long segments are interpolated),"brush":{…}?,"preset":name?,"size":0.5..5000 px?,"wet":0..100=brush.mixer.wet,"load":0..100=brush.mixer.load,"mix":0..100=brush.mixer.mix,"flow":0..100=brush.mixer.flow,"color":"#rrggbb"?=foreground,"sampleAllLayers":bool=brush.mixer.sampleAllLayers,"graphite":{"enabled":bool,"grade":"H"|"HB"|"2B"|"4B"|"6B"|"8B","darkness":0..1,"opacity":0..1,"grain":0..1,"grainSize":0..1,"texture":"smooth"|"natural"|"rough","variation":0..1,"buildup":0..1,"shading":"line"|"soft"|"dense"|"hatch"|"crossHatch","hatchAngle":0..180,"hatchSpacing":0..1,"followStroke":bool}=brush.mixer.graphite (Graphite Pencil: grades, paper tooth, graphite build-up, hatching),"acrylic":{"enabled":bool,"mode":"smooth"|"rough","bristles":0..1,"roughness":0..1,"body":0..1,"streak":0..1,"dryRate":0..1,"variation":0..1,"thickness":0..1,"grain":0..1}=brush.mixer.acrylic (Acrylic Blend Brush: bristle streaks, canvas tooth, drying, paint thickness),"cleanAfterStroke":bool=brush.mixer.cleanAfterStroke,"loadAfterStroke":bool=brush.mixer.loadAfterStroke,"seed":u64?,"mixerState":{reservoir,amount,pickup,spatial,color} (optional captured replay state; spatial is null or 4096 RGBA colors)}"##,
             has_paintable,
             mixer_brush,
             true

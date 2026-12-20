@@ -39,6 +39,27 @@ pub(super) fn acrylic_params(base: &labsgraphics_paint::acrylic::AcrylicSettings
     serde_json::from_value(merged).map_err(|e| bad(CMD, format!("acrylic: {e}")))
 }
 
+/// The Graphite Pencil options of a stroke: the brush's, with the command's `graphite` object laid
+/// over them (`grade`, `texture`, `shading` names, `followStroke` flag, 0..1 values, `hatchAngle`
+/// 0..180 degrees). Unknown keys and out-of-range values are refused.
+pub(super) fn graphite_params(base: &labsgraphics_paint::graphite::GraphiteSettings, p: &Value) -> Result<labsgraphics_paint::graphite::GraphiteSettings> {
+    let Some(over) = p.get("graphite").filter(|v| !v.is_null()) else { return Ok(base.clone()) };
+    let Some(over) = over.as_object() else { return Err(bad(CMD, "`graphite` must be an object")) };
+    let mut merged = serde_json::to_value(base).map_err(|e| bad(CMD, e.to_string()))?;
+    let map = merged.as_object_mut().ok_or_else(|| bad(CMD, "graphite settings"))?;
+    for (k, v) in over {
+        if !map.contains_key(k) {
+            return Err(bad(CMD, format!("unknown graphite option `{k}`")));
+        }
+        let max = if k == "hatchAngle" { 180.0 } else { 1.0 };
+        if v.as_f64().is_some_and(|n| !n.is_finite() || !(0.0..=max).contains(&n)) {
+            return Err(bad(CMD, format!("graphite `{k}` must be between 0 and {max}")));
+        }
+        map.insert(k.clone(), v.clone());
+    }
+    serde_json::from_value(merged).map_err(|e| bad(CMD, format!("graphite: {e}")))
+}
+
 /// Accept bounded finite channels, including HDR values, without admitting unsafe arithmetic inputs.
 fn valid_color(color: &[f32; 4]) -> bool {
     color.iter().all(|v| v.is_finite() && v.abs() <= 1_000_000.0)
@@ -207,6 +228,7 @@ impl LiveMixer {
             load_after_stroke: flag(p, "loadAfterStroke", bm.load_after_stroke),
             solid_colors_only: bm.solid_colors_only,
             acrylic: acrylic_params(&bm.acrylic, p)?,
+            graphite: graphite_params(&bm.graphite, p)?,
         };
         let initial_state = if let Some(value) = p.get("mixerState") {
             if value.get("spatial").and_then(Value::as_array).is_some_and(|v| v.len() != 4096) {

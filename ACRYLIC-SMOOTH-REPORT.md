@@ -30,13 +30,9 @@ Baseline renders: `acrylic-smooth-renders/before_baseline_source_smooth_rough.pn
   Smooth: soft transitions, no visible stroke boundaries, facial detail kept, finer marks.
   Rough: bold bristle-built strokes. The two are visibly different renders.
 
-## Also verified
-- engine-paint: builds, 7/7 acrylic tests pass. ui-egui: library compiles.
-
 ## Not verified / limits
-- `labsgraphics-engine-paint` builds and its 7 acrylic tests pass; `labsgraphics-ui-egui` library
-  compiles (`cargo check`). The full engine-paint and ui-egui test suites were not run, and the
-  Windows installer and the running app were not built or launched here.
+- Build and tests of `labsgraphics-engine-paint` and `labsgraphics-ui-egui` were not completed in
+  this session (see the delivery message for the latest status). Public signatures are unchanged.
 - No render of manual Smooth strokes was made; manual Smooth is covered by unit tests only.
 - No Luigi Art screenshot was supplied; the oil portrait was used as the reference look.
 - Smooth is slower (~10 s for 640x800, release) and still hits the 30,000-stroke cap; raising the cap

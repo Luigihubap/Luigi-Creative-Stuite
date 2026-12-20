@@ -1864,3 +1864,105 @@ fn automatic_acrylic_refuses_a_hidden_layer() {
     let e = r.expect_err("a hidden layer is refused");
     assert!(e.to_string().contains("hidden"), "{e}");
 }
+
+/// A light sheet with a dark square: something a sketch can outline.
+fn disc_session() -> Session {
+    let mut s = session(160, 160);
+    s.execute("edit.fill", json!({"color": "#f0f0f0"})).unwrap();
+    s.execute("select.rect", json!({"x": 40, "y": 40, "width": 80, "height": 80})).unwrap();
+    s.execute("edit.fill", json!({"color": "#303030"})).unwrap();
+    s.execute("select.deselect", json!({})).unwrap();
+    s
+}
+
+fn layer_count(s: &Session) -> usize {
+    s.active().unwrap().doc.layers.len()
+}
+
+#[test]
+fn graphite_pencil_draws_pencil_strokes_on_a_transparent_layer() {
+    let mut s = session(120, 60);
+    let g = json!({"enabled": true, "grade": "4B", "darkness": 0.8});
+    s.execute("paint.mixerBrush", json!({"points": [[10, 30, 0.9], [100, 30, 0.9]], "size": 8, "graphite": g})).unwrap();
+    let a = rgba(&s, 55, 30);
+    assert!(a[3] > 0.15 && a[3] < 1.0, "graphite builds as density, not solid colour: {a:?}");
+    assert!(a[0] < 0.3, "graphite is dark grey: {a:?}");
+    assert_eq!(rgba(&s, 55, 50)[3], 0.0);
+    let first = a[3];
+    s.execute("paint.mixerBrush", json!({"points": [[10, 30, 0.9], [100, 30, 0.9]], "size": 8, "graphite": g})).unwrap();
+    assert!(rgba(&s, 55, 30)[3] > first, "a second pass builds up");
+}
+
+#[test]
+fn graphite_grades_are_validated() {
+    let mut s = session(60, 30);
+    let pts = json!([[5, 5], [50, 5]]);
+    assert!(s.execute("paint.mixerBrush", json!({"points": pts, "graphite": {"darkness": 2.0}})).is_err());
+    assert!(s.execute("paint.mixerBrush", json!({"points": pts, "graphite": {"nope": 0.5}})).is_err());
+    assert!(s.execute("paint.mixerBrush", json!({"points": pts, "graphite": {"enabled": true, "grade": "9B"}})).is_err());
+    assert!(s.execute("paint.mixerBrush", json!({"points": pts, "graphite": {"enabled": true, "hatchAngle": 200}})).is_err());
+    assert_eq!(rgba(&s, 20, 5)[3], 0.0, "refused strokes paint nothing");
+}
+
+#[test]
+fn automatic_sketch_makes_a_new_layer_and_never_touches_the_reference() {
+    let mut s = disc_session();
+    let reference = s.active().unwrap().active_layer.unwrap();
+    let src = surface(&s);
+    let before = layer_count(&s);
+    let r = s.execute("paint.graphiteAuto", json!({"seed": 2})).unwrap();
+    assert!(r["strokes"].as_u64().unwrap() > 3, "{r}");
+    assert_eq!(layer_count(&s), before + 1, "one new layer");
+    let d = s.active().unwrap();
+    let sketch = d.active_layer.unwrap();
+    assert_ne!(sketch, reference, "the sketch layer is active");
+    assert_eq!(r["layer"].as_u64().unwrap(), sketch.0 as u64);
+    let sk = d.doc.layer(sketch).unwrap().surface().unwrap().clone();
+    // Lines near the disc's rim; nothing in its flat middle or the empty corner (no shading).
+    assert!((36..44).any(|x| sk.rgba(x, 80)[3] > 0.1) || (116..124).any(|x| sk.rgba(x, 80)[3] > 0.1), "outline drawn");
+    assert!(sk.rgba(80, 80)[3] < 0.02 && sk.rgba(5, 5)[3] < 0.02, "no tone inside or outside");
+    let refl = d.doc.layer(reference).unwrap().surface().unwrap().clone();
+    assert!(same_pixels(&src, &refl, Rect::new(0, 0, 160, 160)), "reference unchanged");
+    // One Undo removes the sketch layer and restores the state.
+    s.execute("edit.undo", json!({})).unwrap();
+    assert_eq!(layer_count(&s), before);
+}
+
+#[test]
+fn automatic_sketch_can_hide_the_reference_and_stays_editable() {
+    let mut s = disc_session();
+    let reference = s.active().unwrap().active_layer.unwrap();
+    s.execute("paint.graphiteAuto", json!({"hideReference": true})).unwrap();
+    assert!(!s.active().unwrap().doc.layer(reference).unwrap().visible, "reference hidden");
+    // The sketch is ordinary pixels: the eraser removes them and the pencil draws more.
+    let sk = s.active().unwrap().active_layer.unwrap();
+    s.execute("paint.mixerBrush", json!({"points": [[20, 20, 1.0], [140, 140, 1.0]], "size": 10, "graphite": {"enabled": true, "grade": "6B"}})).unwrap();
+    let d = s.active().unwrap();
+    assert_eq!(d.active_layer.unwrap(), sk);
+    assert!(d.doc.layer(sk).unwrap().surface().unwrap().rgba(30, 30)[3] > 0.1, "a hand-drawn line joins the generated ones");
+}
+
+#[test]
+fn automatic_sketch_is_repeatable_and_validates_params() {
+    let run = |seed: u64| {
+        let mut s = disc_session();
+        s.execute("paint.graphiteAuto", json!({"seed": seed})).unwrap();
+        surface(&s)
+    };
+    let all = Rect::new(0, 0, 160, 160);
+    assert!(same_pixels(&run(3), &run(3), all));
+    assert!(!same_pixels(&run(3), &run(9), all));
+    let mut s = disc_session();
+    assert!(s.execute("paint.graphiteAuto", json!({"detail": 3})).is_err());
+    assert!(s.execute("paint.graphiteAuto", json!({"graphite": {"grade": "nine"}})).is_err());
+    assert_eq!(layer_count(&s), 1, "refused sketches add no layer");
+}
+
+#[test]
+fn automatic_sketch_stays_inside_the_selection() {
+    let mut s = disc_session();
+    s.execute("select.rect", json!({"x": 0, "y": 0, "width": 80, "height": 160})).unwrap();
+    s.execute("paint.graphiteAuto", json!({})).unwrap();
+    let sk = surface(&s);
+    assert!((0..160).all(|y| (82..160).all(|x| sk.rgba(x, y)[3] < 0.01)), "nothing outside the selection");
+}
