@@ -1,0 +1,18 @@
+--- a/crates/ui-egui/src/dialogs/filter_dialog.rs	2026-12-21 00:32:16.287411215 +0000
++++ b/crates/ui-egui/src/dialogs/filter_dialog.rs	2026-12-21 00:32:16.317666204 +0000
+@@ -203,8 +203,14 @@
+ ];
+ 
+ /// Whether the dialog of `command` offers the Preview box and a live preview.
++///
++/// A plug-in's generated dialog runs `plugin.run`. It previews like any `filter.*` dialog: the canvas
++/// preview driver is generic (any open dialog whose Preview box is on, keyed by its command) and
++/// `plugin.run` already has its proxy-factor and pixel-length scaling (`plugin_cmds::preview_factor`,
++/// `scale_for_preview`), but the dialog was built with the Preview box off, so a plug-in's sliders never
++/// updated the canvas until OK.
+ pub(crate) fn previews(command: &str) -> bool {
+-    command.starts_with("filter.") || PREVIEWED.contains(&command)
++    command.starts_with("filter.") || command == labsgraphics_engine::plugin_cmds::RUN || PREVIEWED.contains(&command)
+ }
+ 
+ /// Whether `command` opens a schema dialog.

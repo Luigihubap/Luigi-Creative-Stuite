@@ -315,6 +315,7 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         percent(ui, &mut g.grain, "Grain", "How deeply the paper's tooth shows through the graphite");
         percent(ui, &mut g.grain_size, "Grain size", "Size of the paper's tooth (raise it for high-resolution pages)");
         percent(ui, &mut g.variation, "Stroke variation", "Pressure wobble along a stroke and difference between strokes");
+        percent(ui, &mut g.streaks, "Lead streaks", "Fine streaks the lead leaves along a stroke. Lower for smooth, blended shading");
         ui.horizontal(|ui| {
             ui.label("Texture");
             ui.selectable_value(&mut g.texture, PaperTexture::Smooth, "Smooth").on_hover_text("Fine, shallow tooth");
@@ -329,6 +330,7 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             ui.selectable_value(&mut g.shading, ShadeStyle::Dense, "Dense").on_hover_text("Heavy graphite that fills the paper's tooth");
             ui.selectable_value(&mut g.shading, ShadeStyle::Hatch, "Hatch").on_hover_text("Parallel pencil lines");
             ui.selectable_value(&mut g.shading, ShadeStyle::CrossHatch, "Cross-hatch").on_hover_text("Two crossing sets of pencil lines");
+            ui.selectable_value(&mut g.shading, ShadeStyle::Blend, "Blend").on_hover_text("Blending stump: smooths and spreads the graphite already drawn, softening grain and streaks");
         });
         percent(ui, &mut g.buildup, "Build-up", "How fast repeated strokes darken the graphite");
         if matches!(g.shading, ShadeStyle::Hatch | ShadeStyle::CrossHatch) {
@@ -337,6 +339,13 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
                 ui.add(egui::Slider::new(&mut g.hatch_angle, 0.0..=180.0).suffix("°").text("Hatch angle"));
             }
             percent(ui, &mut g.hatch_spacing, "Line spacing", "Distance between hatch lines");
+        }
+        let mut mouse = app.session.tools.brush.mouse_pressure;
+        let mouse_before = mouse;
+        percent(ui, &mut mouse, "Mouse pressure", "With a mouse: how strongly drawing slowly counts as pressing harder. 0 = constant pressure");
+        if mouse != mouse_before {
+            app.session.tools.brush.mouse_pressure = mouse;
+            app.session.tools.brush_changed();
         }
         if g != before {
             app.session.tools.brush.mixer.graphite = g;

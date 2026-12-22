@@ -145,6 +145,8 @@ pub use dialogs::export_dialog;
 pub use dialogs::file_ui;
 pub use dialogs::fill_ui;
 pub use dialogs::filter_dialog;
+#[doc(hidden)]
+pub mod skin_tone_lab;
 use dialogs::filter_preview_ui;
 pub(crate) use dialogs::format_prompts;
 pub use dialogs::gallery_ui;
@@ -363,6 +365,8 @@ pub struct LabsGraphicsApp {
     /// The menu bar's rows and the English text of its titles, rebuilt when their inputs change
     /// (`menus::MenuModel`).
     pub(crate) menu_model: Option<menus::MenuModel>,
+    /// Skin Tone Lab's popup while open.
+    pub(crate) skin_lab: Option<Box<skin_tone_lab::SkinLab>>,
     /// The toolbar's slots for the stored layout (`tool_commands::ToolbarSlots`).
     pub(crate) toolbar_slots: panels::tool_commands::ToolbarSlots,
     /// The dock's spec model and kept panels (`panel_docking::DockModel`).

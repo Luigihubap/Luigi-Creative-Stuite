@@ -70,6 +70,7 @@ impl LabsGraphicsApp {
             remove_trail: None,
             texture_serials: Default::default(),
             menu_model: None,
+            skin_lab: None,
             toolbar_slots: Default::default(),
             dock_model: Default::default(),
             preset_art: Default::default(),

@@ -79,9 +79,9 @@ impl PencilGrade {
             Self::H => (0.36, 0.30, 1.15, [0.20, 0.21, 0.23]),
             Self::Hb => (0.55, 0.45, 1.00, [0.16, 0.165, 0.18]),
             Self::B2 => (0.72, 0.62, 0.88, [0.12, 0.125, 0.135]),
-            Self::B4 => (0.86, 0.78, 0.74, [0.10, 0.10, 0.11]),
-            Self::B6 => (0.94, 0.90, 0.62, [0.085, 0.085, 0.09]),
-            Self::B8 => (0.985, 0.96, 0.52, [0.07, 0.07, 0.075]),
+            Self::B4 => (0.86, 0.90, 0.74, [0.10, 0.10, 0.11]),
+            Self::B6 => (0.94, 1.10, 0.62, [0.085, 0.085, 0.09]),
+            Self::B8 => (0.985, 1.30, 0.52, [0.07, 0.07, 0.075]),
         }
     }
 }
@@ -114,6 +114,8 @@ pub enum ShadeStyle {
     Hatch,
     /// Hatching that grows a crossing set of lines as the graphite builds up.
     CrossHatch,
+    /// Blending stump: smooths and spreads the graphite already on the paper, filling the tooth.
+    Blend,
 }
 
 /// Graphite Pencil options. Part of [`crate::mixer::MixerSettings`].
@@ -134,6 +136,8 @@ pub struct GraphiteSettings {
     pub texture: PaperTexture,
     /// Stroke variation: pressure wobble along a stroke, difference between strokes. 0..1.
     pub variation: f32,
+    /// Streaks the lead leaves along a stroke (0 none .. 1 pronounced). 0..1.
+    pub streaks: f32,
     /// How fast repeated strokes darken. 0..1.
     pub buildup: f32,
     pub shading: ShadeStyle,
@@ -156,6 +160,7 @@ impl Default for GraphiteSettings {
             grain_size: 0.4,
             texture: PaperTexture::Natural,
             variation: 0.35,
+            streaks: 0.5,
             buildup: 0.5,
             shading: ShadeStyle::Line,
             hatch_angle: 45.0,
@@ -209,6 +214,7 @@ impl GraphiteSettings {
             ShadeStyle::Soft => (0.85, 1.1, 0.35, 1.5),
             ShadeStyle::Dense => (0.9, 0.8, 0.95, 0.7),
             ShadeStyle::Hatch | ShadeStyle::CrossHatch => (1.0, 1.0, 0.5, 0.8),
+            ShadeStyle::Blend => (1.0, 1.0, 0.5, 1.2),
         };
         let spacing = 1.6 + c01(self.hatch_spacing) * 9.0;
         Shaping {
@@ -217,7 +223,7 @@ impl GraphiteSettings {
             depth: 1.5 * tex_depth * (0.12 + 1.1 * grain) * bite * style_depth,
             fill: style_fill,
             push_gain: 0.40 + 0.75 * c01(self.darkness),
-            streak: streak * (0.25 + 0.75 * grain),
+            streak: streak * (0.25 + 0.75 * grain) * 2.0 * c01(self.streaks),
             variation: c01(self.variation),
             edge_pow,
             tone,
@@ -500,6 +506,11 @@ pub fn apply_dab(work: &mut Region, fp: &Footprint, fmt: PixelFormat, m: &MixerS
     // How much of a full pass this dab is: the distance it advanced over the tip's diameter.
     let exponent = if new_stroke { 0.06 } else { (step / (2.0 * r)).clamp(0.0, 1.0) };
 
+    if s.style == ShadeStyle::Blend {
+        blend_dab(work, fp, &fmt, &s, state, new_stroke, step, r, cx, cy, after);
+        return;
+    }
+
     // --- hand: pressure, variation, tilt ------------------------------------------------------
     let alpha = fp.dab.alpha.clamp(0.0, 1.0);
     if alpha > 1e-4 {
@@ -601,6 +612,97 @@ pub fn apply_dab(work: &mut Region, fp: &Footprint, fmt: PixelFormat, m: &MixerS
     }
     state.travelled = after;
     state.last_dab = Some((fp.index, cx, cy));
+}
+
+
+/// The graphite density of a pixel (alpha on a transparent layer, darkness on paper).
+fn density(fmt: &PixelFormat, px: &[f32], a_idx: Option<usize>, tone_lum: f32) -> (f32, bool) {
+    let a = a_idx.map_or(1.0, |i| px[i]);
+    if a < 0.999 {
+        return (a, true);
+    }
+    let c = to_rgba(fmt, px);
+    let lum = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    (((1.0 - lum) / (1.0 - tone_lum).max(1e-3)).clamp(0.0, 1.0), false)
+}
+
+/// Blending stump: pulls each pixel under the tip towards the average of its neighbourhood, which
+/// spreads graphite into the paper's valleys and softens grain and streaks into smooth tone. It
+/// moves graphite around (and thins it a little at the rim); it never adds any.
+#[allow(clippy::too_many_arguments)]
+fn blend_dab(work: &mut Region, fp: &Footprint, fmt: &PixelFormat, s: &Shaping, state: &mut MixerState, new_stroke: bool, step: f32, r: f32, cx: f64, cy: f64, after: f32) {
+    let bounds = fp.rect.intersect(&work.rect);
+    let (w, h) = (bounds.width().max(0) as usize, bounds.height().max(0) as usize);
+    if w > 0 && h > 0 {
+        let a_idx = alpha_index(fmt);
+        let mut d = vec![0.0f32; w * h];
+        let mut transparent = true;
+        for y in 0..h {
+            for x in 0..w {
+                let (v, t) = density(fmt, work.px(bounds.x0 + x as i32, bounds.y0 + y as i32), a_idx, s.tone_lum);
+                d[y * w + x] = v;
+                transparent = t;
+            }
+        }
+        // Box blur, radius a third of the tip.
+        let rad = ((r * 0.35).round() as i32).clamp(1, 24);
+        let blur = |src: &[f32], horizontal: bool| -> Vec<f32> {
+            let mut out = vec![0.0f32; src.len()];
+            for y in 0..h as i32 {
+                for x in 0..w as i32 {
+                    let (mut acc, mut n) = (0.0, 0.0);
+                    for k in -rad..=rad {
+                        let (xx, yy) = if horizontal { (x + k, y) } else { (x, y + k) };
+                        if xx >= 0 && yy >= 0 && xx < w as i32 && yy < h as i32 {
+                            acc += src[yy as usize * w + xx as usize];
+                            n += 1.0;
+                        }
+                    }
+                    out[y as usize * w + x as usize] = acc / n;
+                }
+            }
+            out
+        };
+        let mean = blur(&blur(&d, true), false);
+        let exponent = if new_stroke { 0.06 } else { (step / (2.0 * r)).clamp(0.0, 1.0) };
+        let strength = (0.35 + 0.65 * fp.dab.opacity.clamp(0.0, 1.0)) * (0.5 + 0.5 * s.push_gain.min(1.0));
+        let mut tone = vec![0.0f32; fmt.channels()];
+        from_rgba_into(fmt, [s.tone[0], s.tone[1], s.tone[2], 1.0], &mut tone);
+        let alpha = fp.dab.alpha.max(1e-4);
+        for y in 0..h {
+            for x in 0..w {
+                let (px, py) = (bounds.x0 + x as i32, bounds.y0 + y as i32);
+                let cov = (fp.at(px, py) / alpha).clamp(0.0, 1.0) * fp.dab.alpha.clamp(0.0, 1.0);
+                if cov <= 1e-3 {
+                    continue;
+                }
+                let cur = d[y * w + x];
+                let amt = 1.0 - (1.0 - (cov * strength).clamp(0.0, 0.95)).powf(exponent.max(0.02));
+                let new = cur + (mean[y * w + x] - cur) * amt;
+                if (new - cur).abs() < 1e-5 {
+                    continue;
+                }
+                let out = work.px_mut(px, py);
+                if transparent {
+                    out.copy_from_slice(&tone);
+                    if let Some(ai) = a_idx {
+                        out[ai] = new.clamp(0.0, 1.0);
+                    }
+                } else {
+                    let g = 1.0 - (1.0 - s.tone_lum) * new.clamp(0.0, 1.0);
+                    let mut c = vec![0.0f32; fmt.channels()];
+                    from_rgba_into(fmt, [g, g, g, 1.0], &mut c);
+                    if let Some(ai) = a_idx {
+                        c[ai] = 1.0;
+                    }
+                    out.copy_from_slice(&c);
+                }
+            }
+        }
+    }
+    let _ = (cx, cy);
+    state.travelled = after;
+    state.last_dab = Some((fp.index, fp.dab.center.x, fp.dab.center.y));
 }
 
 #[cfg(test)]
@@ -819,5 +921,25 @@ mod tests {
         apply_mixer_stroke(&mut b, None, &line(10.0, 30.0, 20.0, 120.0), &plain, &mut sb, None, false).unwrap();
         assert_eq!(a.rgba(60, 30), b.rgba(60, 30));
         assert!(a.rgba(60, 30)[0] > 0.9, "mixer should still paint red");
+    }
+
+    #[test]
+    fn blending_smooths_grain_without_adding_graphite() {
+        let m = settings(PencilGrade::B2, 0.5);
+        let mut s = Surface::new(PixelFormat::RGBA8);
+        for _ in 0..2 {
+            apply_mixer_stroke(&mut s, None, &line(30.0, 40.0, 20.0, 180.0), &m, &mut MixerState::default(), None, false).unwrap();
+        }
+        let sample = |s: &Surface| (60..140).map(|x| s.rgba(x, 40)[3]).collect::<Vec<_>>();
+        let before = sample(&s);
+        let mut b = m.clone();
+        b.graphite.shading = ShadeStyle::Blend;
+        for _ in 0..3 {
+            apply_mixer_stroke(&mut s, None, &line(30.0, 40.0, 40.0, 160.0), &b, &mut MixerState::default(), None, false).unwrap();
+        }
+        let after = sample(&s);
+        assert!(cv(&after) < cv(&before) * 0.8, "{} -> {}", cv(&before), cv(&after));
+        assert!(mean(&after) <= mean(&before) * 1.05, "{} -> {}", mean(&before), mean(&after));
+        assert_eq!(s.rgba(100, 5)[3], 0.0, "blending paints nothing on bare paper");
     }
 }

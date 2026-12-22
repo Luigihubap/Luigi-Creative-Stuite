@@ -69,6 +69,9 @@ pub fn menu(app: &mut LabsGraphicsApp, id: &str, params: &Value) -> Option<Resul
         p.insert("id".into(), json!(pid));
         return Some(app.run("plugin.run", Value::Object(p)));
     }
+    if pid == crate::skin_tone_lab::ID && crate::skin_tone_lab::open(app) {
+        return Some(Ok(json!({"window": "skinToneLab"})));
+    }
     let mut fixed = Map::new();
     fixed.insert("id".into(), json!(pid));
     let d = crate::filter_dialog::open_with_spec(app, "plugin.run", &m.name, &m.params_notation(), fixed);

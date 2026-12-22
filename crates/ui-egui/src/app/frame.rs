@@ -113,7 +113,9 @@ impl LabsGraphicsApp {
             // `fired` and `delivered` come only from the runtime's last pass, so a hidden logic
             // tick finds them taken.
             crate::shortcut_dispatch::record_view_commands(self);
-            shortcuts::handle(self, ctx);
+            if self.skin_lab.is_none() {
+                shortcuts::handle(self, ctx);
+            }
         }
         let arrived: Vec<(String, Vec<u8>)> =
             self.services.inbox.as_ref().map(|q| std::mem::take(&mut *q.lock().unwrap_or_else(|e| e.into_inner()))).unwrap_or_default();
@@ -259,6 +261,7 @@ impl LabsGraphicsApp {
         // The Keyboard Shortcuts dialog draws while its session is open.
         prefs_ui::show_shortcuts(self, ui);
         crate::dialogs::run(self, ui);
+        crate::skin_tone_lab::show(self, &ctx);
         canvas::extra_windows(self, ui);
         screen_picker::show(self, ui);
         smart_svg_ui::poll(self, &ctx);
