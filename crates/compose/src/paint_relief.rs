@@ -8,6 +8,21 @@ use super::ctx::Ctx;
 use super::{Layer, LayerContent, Rect};
 use labsgraphics_paint::impasto::{Lighting, light_region, light_row};
 
+/// What the GPU compositor needs to light paint thickness exactly as [`Relief`] does: the unit vector towards the
+/// light and the relief strength (already clamped, 1 = full-thickness paint). `None` for a flat light, where the CPU
+/// compositor lights nothing either.
+pub struct ReliefParams {
+    pub light_vector: [f32; 3],
+    pub relief: f32,
+}
+
+/// The relief lighting of `doc` (see [`ReliefParams`]).
+pub fn relief_params(doc: &labsgraphics_doc::Document) -> Option<ReliefParams> {
+    let light = doc.paint_light.clamped();
+    let light = Lighting { azimuth_deg: light.azimuth, elevation_deg: light.elevation, relief: light.relief / 100.0 };
+    (light.relief > 0.0).then(|| ReliefParams { light_vector: labsgraphics_paint::impasto::light_vector(&light), relief: light.relief.clamp(0.0, 4.0) })
+}
+
 /// The thickness over one render rectangle, read once and lit row by row.
 pub(crate) struct Relief {
     /// The thickness over the rectangle grown by 1 px on every side (the slope needs neighbours).

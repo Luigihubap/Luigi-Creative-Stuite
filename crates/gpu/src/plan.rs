@@ -34,10 +34,11 @@ use planner::Planner;
 #[cfg(test)]
 use planner::blend_if_params;
 pub use planner::{
-    F_ADD_DIFF, F_ATOP, F_BLEND_IF, F_CHANNELS, F_FIRST, F_GATE, F_HDR, F_KNOCKOUT, F_LAB, F_LAYER_SHAPE, F_NO_LAYER, F_OUTLINE, F_QUANT, F_REL, F_STROKE_OUT,
-    F_TEXT_GAMMA, F_VECTOR, INIT_ALPHA, INIT_COVER, INIT_INSIDE, INIT_OPAQUE, INIT_OUTLINE, INIT_RELATIVE, INIT_SCALE, INIT_VSTROKE, SHAPE_MAP,
+    F_ADD_DIFF, F_ATOP, F_BLEND_IF, F_CHANNELS, F_FIRST, F_GATE, F_HDR, F_KNOCKOUT, F_LAB, F_LAYER_SHAPE, F_NO_LAYER, F_OUTLINE, F_PAPER, F_QUANT, F_REL,
+    F_RELIEF, F_STROKE_OUT, F_TEXT_GAMMA, F_VECTOR, INIT_ALPHA, INIT_COVER, INIT_INSIDE, INIT_OPAQUE, INIT_OUTLINE, INIT_RELATIVE, INIT_SCALE, INIT_VSTROKE,
+    SHAPE_MAP,
 };
-pub use types::{Checkpoint, DocCtx, FxLayer, Kernel, MapRef, MaskUse, Pass, Role, SurfaceRef, TexUse, Unsupported};
+pub use types::{Checkpoint, DocCtx, FxLayer, Kernel, MapRef, MaskUse, PaperUse, Pass, ReliefUse, Role, SurfaceRef, TexUse, Unsupported};
 
 /// Index of a chunk-sized accumulator texture.
 pub type Slot = u32;
@@ -58,12 +59,10 @@ pub fn plan(doc: &Document) -> Result<Plan<'_>, Unsupported> {
     if doc.mode == labsgraphics_color::ColorMode::Multichannel {
         return Err(Unsupported("Multichannel inks (printed on the CPU)".into()));
     }
-    // Luigi Art's canvas texture and colour are drawn by the CPU compositor (`compose::paper`): no GPU kernel for them.
-    if doc.canvas_surface.affects_canvas() {
-        return Err(Unsupported("canvas texture or colour (composited on the CPU)".into()));
-    }
+    // Luigi Art's paper (canvas texture and colour) is the root backdrop (`Kernel::Paper`), and the Background layer
+    // takes its tint in the layer pass (`F_PAPER`): both mirror `compose::paper`.
     let mut p = Planner::new(DocCtx::of(doc));
-    let root = p.clear();
+    let root = p.root_backdrop();
     // Start at the topmost layer that hides everything beneath it (an opaque fill layer): the
     // layers below can't change the result, so they cost no passes or uploads.
     let start = doc.layers.iter().rposition(|l| labsgraphics_compose::occludes_below(l, doc.mode)).unwrap_or(0);

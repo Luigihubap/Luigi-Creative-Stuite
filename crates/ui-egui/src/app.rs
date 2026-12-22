@@ -39,6 +39,11 @@ impl LabsGraphicsApp {
     /// [`Self::setup_window`] on `ctx`. The app keeps `ctx` for its whole life. The
     /// session keeps the services' automation policy as the gate actions automation wrote play
     /// under.
+    /// Shows the start-up splash from the next frame. The desktop app asks for it; tests do not.
+    pub fn show_splash(&mut self, main: egui::ViewportBuilder) {
+        self.splash = Some(crate::splash::Splash { main, since: None, texture: None, centred: false });
+    }
+
     pub fn with_context(ctx: egui::Context, mut session: Session, services: Services) -> Box<Self> {
         // Actions automation wrote keep this gate when the user plays them. Batch and droplets
         // copy steps instead of the action, so they do not keep the gate yet.
@@ -70,6 +75,7 @@ impl LabsGraphicsApp {
             remove_trail: None,
             texture_serials: Default::default(),
             menu_model: None,
+            splash: None,
             skin_lab: None,
             toolbar_slots: Default::default(),
             dock_model: Default::default(),
@@ -314,6 +320,9 @@ impl eframe::App for LabsGraphicsApp {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if crate::splash::show(self, ui) {
+            return;
+        }
         // Hands the runtime the native window (on Windows it answers the window's hit test) and
         // maximizes a window bigger than its display (1440 × 900 on 1366 × 768) once (#315).
         #[cfg(not(target_arch = "wasm32"))]

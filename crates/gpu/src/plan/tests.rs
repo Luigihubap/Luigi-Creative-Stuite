@@ -586,38 +586,78 @@ fn planning_reads_cached_rows_instead_of_rebuilding_them() {
     }
 }
 
-/// Stage 2: paint thickness is lit by the CPU compositor, so a document with it is refused by
-/// the GPU planner (and composited on the CPU), while the same document without thickness
-/// stays on the GPU.
+/// Paint thickness is lit in the layer's own pass from a height page bound in place of `b`: the document stays on the
+/// GPU, only the layer that has thickness carries the relief, and a flat light (relief 0) lights nothing.
 #[test]
-fn paint_thickness_falls_back_to_the_cpu_and_plain_layers_stay_on_the_gpu() {
+fn paint_thickness_is_lit_on_the_gpu_by_the_layer_that_has_it() {
     let mut d = Document::with_background("t", Size::new(8, 8), ColorMode::Rgb, SampleType::U8, Color::WHITE);
     let mut l = Layer::raster("paint", d.pixel_format());
     l.surface_mut().unwrap().fill_rect(labsgraphics_geom::Rect::new(0, 0, 4, 4), &[1.0, 0.0, 0.0, 1.0]);
     d.layers.push(l);
-    assert!(plan(&d).is_ok(), "a layer without thickness stays on the GPU");
+    let relief_passes = |d: &Document| plan(d).unwrap().passes.iter().filter(|p| p.relief.is_some()).count();
+    assert_eq!(relief_passes(&d), 0, "a layer without thickness carries no relief");
     let mut h = labsgraphics_raster::Surface::new(labsgraphics_doc::paint_height_format());
     h.fill_rect(labsgraphics_geom::Rect::new(1, 1, 3, 3), &[0.7]);
     d.layers[1].paint_height = Some(h);
-    let error = plan(&d).unwrap_err();
-    assert!(error.0.contains("paint thickness") && error.0.contains("CPU"), "{}", error.0);
+    assert_eq!(relief_passes(&d), 1, "the layer with thickness lights it on the GPU");
+    d.paint_light.relief = 0.0;
+    assert_eq!(relief_passes(&d), 0, "a flat light lights nothing, as on the CPU");
+    d.paint_light.relief = 100.0;
     d.layers[1].paint_height = None;
-    assert!(plan(&d).is_ok(), "removing the thickness returns the layer to the GPU");
+    assert_eq!(relief_passes(&d), 0, "removing the thickness removes the relief");
 }
 
-/// Luigi Art's canvas texture and colour are drawn by the CPU compositor: such a document falls back to the CPU,
-/// and a plain white canvas (or a bare scale change on it) stays on the GPU.
+/// A height surface whose default pixel is raised can't be read as 0 outside its tiles: that one case stays on the CPU.
 #[test]
-fn canvas_texture_falls_back_to_the_cpu_and_plain_white_stays_on_the_gpu() {
+fn a_raised_default_height_is_composited_on_the_cpu() {
     let mut d = Document::with_background("t", Size::new(8, 8), ColorMode::Rgb, SampleType::U8, Color::WHITE);
-    assert!(plan(&d).is_ok());
-    d.canvas_surface.scale = 250.0;
-    assert!(plan(&d).is_ok(), "a bare scale change on plain white changes nothing on screen");
-    d.canvas_surface.texture = labsgraphics_doc::CanvasTexture::RoughCanvas;
+    let mut l = Layer::raster("paint", d.pixel_format());
+    l.surface_mut().unwrap().fill_rect(labsgraphics_geom::Rect::new(0, 0, 4, 4), &[1.0, 0.0, 0.0, 1.0]);
+    d.layers.push(l);
+    d.layers[1].paint_height = Some(labsgraphics_raster::Surface::with_default(labsgraphics_doc::paint_height_format(), &[0.5]));
     let error = plan(&d).unwrap_err();
-    assert!(error.0.contains("canvas texture") && error.0.contains("CPU"), "{}", error.0);
+    assert!(error.0.contains("paint thickness") && error.0.contains("CPU"), "{}", error.0);
+}
+
+/// Luigi Art's paper is drawn on the GPU: its own opaque root pass, the tint on the Background layer's content pass and
+/// the paper height on a layer that lights relief. A plain white canvas (or a bare scale change on it) is still the
+/// transparent clear.
+#[test]
+fn canvas_texture_is_planned_on_the_gpu_and_plain_white_keeps_its_clear() {
+    let mut d = Document::with_background("t", Size::new(8, 8), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    assert_eq!(plan(&d).unwrap().passes[0].kernel, Kernel::Clear);
+    d.canvas_surface.scale = 250.0;
+    assert_eq!(plan(&d).unwrap().passes[0].kernel, Kernel::Clear, "a bare scale change on plain white changes nothing");
+    d.canvas_surface.texture = labsgraphics_doc::CanvasTexture::RoughCanvas;
+    let planned = plan(&d).unwrap();
+    assert_eq!(planned.passes[0].kernel, Kernel::Paper);
+    assert!(planned.passes[0].paper.is_some_and(|x| !x.tint));
+    assert_eq!(planned.passes.iter().filter(|p| p.paper.is_some_and(|x| x.tint)).count(), 1, "only the Background is tinted");
     d.canvas_surface = labsgraphics_doc::CanvasSurface { color: Some([245, 230, 200]), ..Default::default() };
-    assert!(plan(&d).is_err(), "a paper colour is drawn on the CPU too");
+    let planned = plan(&d).unwrap();
+    assert_eq!(planned.passes[0].kernel, Kernel::Paper, "a paper colour is drawn on the GPU too");
+    assert!(planned.passes[0].paper.is_some_and(|x| x.strength == 0.0 && x.rgb[0] > x.rgb[2]));
     d.canvas_surface = Default::default();
-    assert!(plan(&d).is_ok());
+    assert_eq!(plan(&d).unwrap().passes[0].kernel, Kernel::Clear);
+}
+
+/// Only the Background takes the paper's tint, and a textured paper hands its height to relief passes alone.
+#[test]
+fn paper_tint_is_for_the_background_and_paper_height_for_relief_only() {
+    let mut d = Document::with_background("t", Size::new(8, 8), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    d.canvas_surface.texture = labsgraphics_doc::CanvasTexture::ColdPressed;
+    let mut l = Layer::raster("paint", d.pixel_format());
+    l.surface_mut().unwrap().fill_rect(labsgraphics_geom::Rect::new(0, 0, 4, 4), &[1.0, 0.0, 0.0, 1.0]);
+    d.layers.push(l);
+    let planned = plan(&d).unwrap();
+    let layer_passes: Vec<_> = planned.passes.iter().filter(|p| p.kernel != Kernel::Paper && p.kernel != Kernel::Clear).collect();
+    assert_eq!(layer_passes.iter().filter(|p| p.paper.is_some_and(|x| x.tint)).count(), 1);
+    assert!(layer_passes.iter().all(|p| p.relief.is_none()));
+    let mut h = labsgraphics_raster::Surface::new(labsgraphics_doc::paint_height_format());
+    h.fill_rect(labsgraphics_geom::Rect::new(1, 1, 3, 3), &[0.7]);
+    d.layers[1].paint_height = Some(h);
+    let planned = plan(&d).unwrap();
+    let relief: Vec<_> = planned.passes.iter().filter(|p| p.relief.is_some()).collect();
+    assert_eq!(relief.len(), 1);
+    assert!(relief[0].paper.is_some_and(|x| !x.tint && x.strength > 0.0), "the relief pass carries the paper height, not its tint");
 }

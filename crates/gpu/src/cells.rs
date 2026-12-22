@@ -58,13 +58,26 @@ impl Compositor {
         let mut views: Vec<(Option<ResidentRef>, Option<ResidentRef>)> = Vec::with_capacity(plan.passes.len());
         let mut keys: Vec<ResKey> = Vec::new();
         let mut maps = Vec::with_capacity(plan.passes.len());
+        let mut heights = Vec::with_capacity(plan.passes.len());
         for (i, p) in plan.passes.iter().enumerate() {
             if i < first_pass {
                 views.push((None, None));
                 maps.push(None);
+                heights.push(None);
                 continue;
             }
-            let (ta, ma) = fr.areas.get(i).copied().unwrap_or((Rect::EMPTY, Rect::EMPTY));
+            let (ta, ma, ha) = fr.areas.get(i).copied().unwrap_or((Rect::EMPTY, Rect::EMPTY, Rect::EMPTY));
+            // The relief of a pixel is lit from the heights one pixel around it, so a height page reaches one tile
+            // into the neighbouring cells: a chunk at a page edge reads the same heights the CPU does, with no seam.
+            let height = p
+                .relief
+                .as_ref()
+                .and_then(|r| self.sync(device, queue, encoder, doc, (r.layer, Role::Height, cell), r.surface, ha.intersect(&cr.inflate(TILE_SIZE)), stats))
+                .map(|(k, r)| {
+                    keys.push(k);
+                    (keys.len() - 1, r)
+                });
+            heights.push(height);
             let tex =
                 p.tex.as_ref().and_then(|t| self.sync(device, queue, encoder, doc, (t.layer, t.role, cell), t.surface.get(), ta.intersect(&cr), stats)).map(
                     |(k, r)| {
@@ -92,7 +105,7 @@ impl Compositor {
                 Some((t.view.clone(), e.region))
             }));
         }
-        Bound { views, keys, maps }
+        Bound { views, heights, keys, maps }
     }
 
     /// Run `plan` (drawn as `runs`, its `batch_runs`) over the `chunks` of one page cell
@@ -161,7 +174,8 @@ impl Compositor {
                 continue;
             }
             let (tex, mask) = bound.views[i];
-            let map = bound.maps[i].as_ref().map(|(_, r)| *r);
+            // A relief pass has no effect map: its height page's rect rides in the map words (`op_values`).
+            let map = bound.maps[i].as_ref().map(|(_, r)| *r).or_else(|| bound.heights[i].map(|(_, h)| Rect::new(h[0], h[1], h[0] + h[2], h[1] + h[3])));
             let run = runs.get(i).copied().unwrap_or(1);
             let w = if run > 1 {
                 let extras: Vec<_> = (i + 1..i + run).filter_map(|j| Some((plan.passes.get(j)?, bound.views.get(j).and_then(|v| v.0).map(|t| t.1)))).collect();
@@ -204,7 +218,9 @@ impl Compositor {
                 bg1.push(Some(texture_group(device, &self.kit.bgl1, &[slot(p.a), extra(1), tv, mv, lv, extra(2), extra(3), pat])));
                 continue;
             }
-            bg1.push(Some(texture_group(device, &self.kit.bgl1, &[slot(p.a), slot(p.b), tv, mv, lv, slot(p.c), map, pat])));
+            // A relief pass binds its height page where no `b` slot is read (`tex_b`, see `relief_light`).
+            let b = bound.heights[i].map_or_else(|| slot(p.b), |(k, _)| resident_views[k]);
+            bg1.push(Some(texture_group(device, &self.kit.bgl1, &[slot(p.a), b, tv, mv, lv, slot(p.c), map, pat])));
         }
 
         for (ci, c) in chunks.iter().enumerate() {

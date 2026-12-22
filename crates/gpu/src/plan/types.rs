@@ -5,6 +5,9 @@ use super::{BlendMode, Document, GlobalLight, Layer, LayerId, Pattern, Rect, Slo
 pub enum Kernel {
     /// Transparent fill (no draw).
     Clear,
+    /// The opaque paper of Luigi Art's canvas surface (`compose::paper::fill_paper`): the root backdrop of a
+    /// document whose canvas texture or colour shows.
+    Paper,
     Content,
     Mask,
     Blend,
@@ -52,6 +55,7 @@ impl Kernel {
     pub fn entry(self) -> Option<&'static str> {
         Some(match self {
             Kernel::Clear | Kernel::CopyRect | Kernel::CopyFull => return None,
+            Kernel::Paper => "fs_paper",
             Kernel::Content => "fs_content",
             Kernel::Mask => "fs_mask",
             Kernel::Blend => "fs_blend",
@@ -96,7 +100,8 @@ impl Kernel {
     }
 
     /// Every kernel with a pipeline.
-    pub const DRAWN: [Kernel; 24] = [
+    pub const DRAWN: [Kernel; 25] = [
+        Kernel::Paper,
         Kernel::Content,
         Kernel::Mask,
         Kernel::Blend,
@@ -131,6 +136,9 @@ pub enum Role {
     Mask,
     /// A stroked shape's stroke alone (its fill uses `Content`).
     Stroke,
+    /// A raster layer's paint thickness (`Layer::paint_height`), sampled by the layer's own pass to light its relief.
+    /// Stored as R32F whatever its sample depth, so every height reads exactly as the CPU compositor reads it.
+    Height,
 }
 
 /// A surface the pass needs on the GPU.
@@ -169,6 +177,11 @@ pub struct Pass<'a> {
     /// colour.
     pub color: [f32; 4],
     pub mask: Option<MaskUse<'a>>,
+    /// Paint thickness lit over the layer's pixels (raster layers only). The height page is bound in place of `b`.
+    pub relief: Option<ReliefUse<'a>>,
+    /// The paper: the root backdrop (`Kernel::Paper`), the Background layer's tint, and the paper height that
+    /// modulates a layer's relief. A pass using it is never batched.
+    pub paper: Option<PaperUse>,
     /// Adjustment kind (see `adjust` in compose.wgsl) and parameters; the coverage kind of an
     /// effect paint.
     pub adjust_kind: i32,
@@ -205,6 +218,31 @@ impl SurfaceRef<'_> {
     }
 }
 
+/// A raster layer's paint relief, lit in the shader exactly as `compose::paint_relief` lights it on the CPU.
+#[derive(Clone, Debug)]
+pub struct ReliefUse<'a> {
+    pub layer: LayerId,
+    /// The layer's `paint_height` surface (default pixel 0).
+    pub surface: &'a Surface,
+    /// Unit vector towards the light (`labsgraphics_paint::impasto::light_vector`).
+    pub light: [f32; 3],
+    /// Relief strength, 0..=4 (1 = full-thickness paint).
+    pub relief: f32,
+}
+
+/// Luigi Art's canvas surface as the shader needs it: the texture (an index, see `texture_index`), its scale factor
+/// (1 = natural size) and strength, and the paper colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaperUse {
+    pub texture: u32,
+    pub scale: f32,
+    pub strength: f32,
+    pub rgb: [f32; 3],
+    /// The layer is the document's Background: its blank pixels take the paper's colour and tooth (`paper::tint_row`).
+    /// Off for other layers, which only need the paper's height to light their relief.
+    pub tint: bool,
+}
+
 #[derive(Clone, Debug)]
 pub struct MaskUse<'a> {
     pub layer: LayerId,
@@ -228,6 +266,8 @@ impl<'a> Pass<'a> {
             tex: None,
             color: [0.0; 4],
             mask: None,
+            relief: None,
+            paper: None,
             adjust_kind: 0,
             params: [[0.0; 4]; 4],
             extra: [0.0; 4],

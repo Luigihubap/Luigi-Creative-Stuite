@@ -414,7 +414,13 @@ impl Compositor {
         let areas = plan
             .passes
             .iter()
-            .map(|p| (p.tex.as_ref().map_or(Rect::EMPTY, |t| area(t.surface.get())), p.mask.as_ref().map_or(Rect::EMPTY, |m| area(m.surface.get()))))
+            .map(|p| {
+                (
+                    p.tex.as_ref().map_or(Rect::EMPTY, |t| area(t.surface.get())),
+                    p.mask.as_ref().map_or(Rect::EMPTY, |m| area(m.surface.get())),
+                    p.relief.as_ref().map_or(Rect::EMPTY, |r| area(r.surface)),
+                )
+            })
             .collect();
         let luts = plan.passes.iter().map(|p| p.lut.as_ref().map(|rows| lut_texture(device, queue, rows))).collect();
         let patterns = plan.passes.iter().map(|p| p.pattern.map(|pat| self.pattern_view(device, queue, pat)).transpose()).collect::<Result<_, _>>()?;

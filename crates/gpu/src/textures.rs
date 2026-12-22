@@ -69,6 +69,9 @@ impl TexKind {
             Role::Content | Role::Stroke if f == PixelFormat::RGBA8 => TexKind::Rgba8Direct,
             Role::Content | Role::Stroke if f.sample == SampleType::U8 => TexKind::Rgba8,
             Role::Content | Role::Stroke => TexKind::Rgba16F,
+            // Heights are differenced to light the relief: a full float keeps every 16-bit step exact, and its
+            // conversion is the CPU's own `read_region`, so both compositors light identical heights.
+            Role::Height => TexKind::R32F,
             Role::Mask if f == PixelFormat::GRAY8 => TexKind::R8Direct,
             Role::Mask if f.sample == SampleType::F32 => TexKind::R32F,
             Role::Mask => TexKind::R16F,

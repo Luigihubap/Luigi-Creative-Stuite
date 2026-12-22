@@ -299,7 +299,8 @@ impl Compositor {
         let mut total = 0u64;
         for p in &plan.passes {
             let sources = [p.tex.as_ref().map(|t| (t.layer, t.role, t.surface.get())), p.mask.as_ref().map(|m| (m.layer, Role::Mask, m.surface.get()))];
-            for (layer, role, s) in sources.into_iter().flatten() {
+            let height = p.relief.as_ref().map(|r| (r.layer, Role::Height, r.surface));
+            for (layer, role, s) in sources.into_iter().flatten().chain(height) {
                 if seen.insert((layer, role)) {
                     let a = s.tile_bounds().intersect(&grid).intersect(&cells);
                     total += a.width() as u64 * a.height() as u64 * TexKind::for_surface(role, s.format()).bytes_per_pixel() as u64;

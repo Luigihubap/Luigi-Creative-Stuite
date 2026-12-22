@@ -508,9 +508,11 @@ impl Default for Lighting {
 }
 
 /// Height difference, in pixels, between bare canvas and full-thickness paint at relief 1.
-const RELIEF_PX: f32 = 14.0;
+pub const RELIEF_PX: f32 = 14.0;
 
-fn light_vector(l: &Lighting) -> [f32; 3] {
+/// The unit vector towards the light (x right, y down on screen, z towards the viewer). Public so the GPU
+/// compositor lights the paint with the very same vector the CPU does.
+pub fn light_vector(l: &Lighting) -> [f32; 3] {
     let (az, el) = (l.azimuth_deg.to_radians(), l.elevation_deg.clamp(1.0, 90.0).to_radians());
     [az.cos() * el.cos(), -az.sin() * el.cos(), el.sin()]
 }

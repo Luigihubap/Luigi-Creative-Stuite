@@ -62,6 +62,8 @@ const F_BLEND_IF: u32 = 524288u; // lerp: B back towards A by the Blend If range
 const F_REPLACE: u32 = 2097152u; // effect paint: Normal inside/center stroke replaces A by its coverage
 const F_TEXT_GAMMA: u32 = 8192u; // blend / atop / fx merge: type layer, mix coverage at gamma p4.w
 const F_LAYER_SHAPE: u32 = 1048576u; // fx merge: B is the shape; layer = its colour at fill p0.x inside it × its alpha
+const F_RELIEF: u32 = 4194304u;  // layer content: light the paint relief from the height page in `tex_b`
+const F_PAPER: u32 = 8388608u;   // layer content: the Background takes the paper's colour and tooth
 
 @group(0) @binding(0) var<uniform> chunk: Chunk;
 @group(0) @binding(1) var<uniform> op: Op;
@@ -830,7 +832,7 @@ fn dither_noise(d: vec2<i32>) -> f32 {
     return f32(h & 0xFFFFu) / 65536.0;
 }
 
-fn layer_texel(d: vec2<i32>) -> vec4<f32> {
+fn layer_texel_raw(d: vec2<i32>) -> vec4<f32> {
     if ((op.flags & F_GRADIENT) != 0u) {
         let t = gradient_t(d);
         var c = vec4(lut(0, t), lut(1, t), lut(2, t), lut(3, t));
@@ -851,6 +853,184 @@ fn layer_texel(d: vec2<i32>) -> vec4<f32> {
     return op.color;
 }
 
+// ---- Luigi Art's paper (labsgraphics_doc::canvas_surface, compose::paper) ------------------------
+// The paper is a pure function of the document pixel: integer-hashed value noise, summed as fractal noise,
+// shaped per texture. `op.q1` = (relief, texture index, scale factor, strength), `op.q2.rgb` = paper colour.
+
+fn paper_hash(x: i32, y: i32, seed: u32) -> f32 {
+    var h = (bitcast<u32>(x) * 0x8da6b343u) ^ (bitcast<u32>(y) * 0xd8163841u) ^ (seed * 0xcb1ab31fu);
+    h = h ^ (h >> 13u);
+    h = h * 0x85ebca6bu;
+    h = h ^ (h >> 16u);
+    return f32(h & 0xffffu) / 65535.0;
+}
+
+fn paper_vnoise(x: f32, y: f32, seed: u32) -> f32 {
+    let xf = floor(x);
+    let yf = floor(y);
+    let fx = x - xf;
+    let fy = y - yf;
+    let sx = fx * fx * (3.0 - 2.0 * fx);
+    let sy = fy * fy * (3.0 - 2.0 * fy);
+    let xi = i32(xf);
+    let yi = i32(yf);
+    let a = paper_hash(xi, yi, seed) * (1.0 - sx) + paper_hash(xi + 1, yi, seed) * sx;
+    let b = paper_hash(xi, yi + 1, seed) * (1.0 - sx) + paper_hash(xi + 1, yi + 1, seed) * sx;
+    return a * (1.0 - sy) + b * sy;
+}
+
+fn paper_fbm(x: f32, y: f32, freq: f32, octaves: u32, seed: u32) -> f32 {
+    var sum = 0.0;
+    var amp = 1.0;
+    var norm = 0.0;
+    var f = freq;
+    for (var o = 0u; o < octaves; o = o + 1u) {
+        sum = sum + paper_vnoise(x * f, y * f, seed + o * 101u) * amp;
+        norm = norm + amp;
+        amp = amp * 0.5;
+        f = f * 2.0;
+    }
+    return sum / norm;
+}
+
+// sin(TAU * t) with the argument brought into [-pi, pi] first: the GPU's sin is only specified there.
+fn paper_sin_turns(t: f32) -> f32 {
+    return sin(6.2831855 * (t - round(t)));
+}
+
+// The height of texture `tex` at document pixel p for scale factor `scale` (CanvasSurface::height), 0..1.
+// One `return` after the switch: FXC (DX12) rejects a switch whose every case returns (error X3507, as it did
+// `blend_channel`), and naga alone can't tell us.
+fn paper_height(tex: u32, p: vec2<i32>, scale: f32) -> f32 {
+    let u = f32(p.x) / scale;
+    let v = f32(p.y) / scale;
+    var h = 0.5;
+    switch (tex) {
+        case 0u: { h = 0.5; }
+        case 1u: { h = paper_fbm(u, v, 0.6, 2u, 11u); }
+        case 2u: { h = paper_fbm(u, v, 0.35, 3u, 23u); }
+        case 3u: { h = paper_fbm(u, v, 0.18, 4u, 37u); }
+        case 4u: { h = paper_fbm(u, v, 0.09, 4u, 53u); }
+        case 5u: {
+            let fibres = paper_fbm(u * 0.6 + v * 0.2, v * 0.6 - u * 0.2, 0.35, 2u, 71u);
+            h = 0.6 * paper_fbm(u, v, 0.12, 4u, 67u) + 0.4 * fibres;
+        }
+        case 6u: {
+            let a = u * 0.9 + v * 0.45;
+            let b = v * 0.9 - u * 0.45;
+            h = 0.65 * paper_fbm(a * 0.12, b, 0.5, 3u, 89u) + 0.35 * paper_fbm(u, v, 0.2, 2u, 97u);
+        }
+        default: {
+            // Woven threads (a thread every 6 px) over a little noise.
+            let warp = paper_sin_turns(u / 6.0);
+            let weft = paper_sin_turns(v / 6.0);
+            let weave = 0.5 + 0.25 * warp * weft + 0.12 * (warp + weft);
+            h = 0.75 * weave + 0.25 * paper_fbm(u, v, 0.3, 3u, 113u);
+        }
+    }
+    return h;
+}
+
+// CanvasSurface::paper_at: the paper colour with its tooth at document pixel d.
+fn paper_at(d: vec2<i32>) -> vec3<f32> {
+    let tex = u32(op.q1.y + 0.5);
+    let scale = op.q1.z;
+    let s = op.q1.w;
+    var k = 1.0;
+    if (s > 0.0) {
+        let slope = paper_height(tex, d + vec2<i32>(-1, -1), scale) - paper_height(tex, d + vec2<i32>(1, 1), scale);
+        let tone = paper_height(tex, d, scale) - 0.5;
+        k = clamp(1.0 + slope * 0.5 * s + tone * 0.12 * s, 0.6, 1.25);
+    }
+    return clamp(op.q2.rgb * k, vec3(0.0), vec3(1.0));
+}
+
+// compose::paper::tint_row: a blank (white) pixel of the Background takes the paper by multiplying; painted
+// pixels (darkest channel below 85 %) keep their own colour, smoothly in between.
+fn paper_tint(c: vec4<f32>, d: vec2<i32>) -> vec4<f32> {
+    if (c.a <= 0.0) { return c; }
+    let m = min(c.r, min(c.g, c.b));
+    let t = clamp((m - 0.85) / 0.15, 0.0, 1.0);
+    let k = t * t * (3.0 - 2.0 * t);
+    if (k <= 0.0) { return c; }
+    let paper = paper_at(d);
+    return vec4(c.rgb + (c.rgb * paper - c.rgb) * k, c.a);
+}
+
+// ---- Paint relief (labsgraphics_paint::impasto::light_row, compose::paint_relief) -----------------
+// The height page is in `tex_b` (R32F, its rect in `map_origin` / `map_size`); outside it the paint is flat (0).
+// `op.q0` = (light vector, _), `op.q1.x` = relief strength.
+
+// The thickness at document pixel p, with the paper's tooth lifting and sinking it where there is paint.
+fn relief_height(p: vec2<i32>) -> f32 {
+    var h = 0.0;
+    let q = p - op.map_origin;
+    if (inside(q, op.map_size)) {
+        h = textureLoad(tex_b, q, 0).r;
+    }
+    if (h > 0.0 && op.q1.w > 0.0) {
+        h = max(h + (paper_height(u32(op.q1.y + 0.5), p, op.q1.z) - 0.5) * 0.15 * op.q1.w * min(h, 1.0), 0.0);
+    }
+    return h;
+}
+
+fn pow24(x: f32) -> f32 {
+    let x2 = x * x;
+    let x4 = x2 * x2;
+    let x8 = x4 * x4;
+    let x16 = x8 * x8;
+    return x16 * x8;
+}
+
+fn relief_light(c: vec4<f32>, d: vec2<i32>) -> vec4<f32> {
+    if (c.a <= 0.0) { return c; }
+    let hc = relief_height(d);
+    let hl = relief_height(d + vec2<i32>(-1, 0));
+    let hr = relief_height(d + vec2<i32>(1, 0));
+    let hu = relief_height(d + vec2<i32>(0, -1));
+    let hd = relief_height(d + vec2<i32>(0, 1));
+    if (hc == hl && hc == hr && hc == hu && hc == hd) { return c; }
+    let relief = clamp(op.q1.x, 0.0, 4.0);
+    let k = relief * 14.0 * 0.5;
+    let gx = (hr - hl) * k;
+    let gy = (hd - hu) * k;
+    let inv = 1.0 / sqrt(gx * gx + gy * gy + 1.0);
+    let n = vec3(-gx * inv, -gy * inv, inv);
+    let lv = op.q0.xyz;
+    let diffuse = n.x * lv.x + n.y * lv.y + n.z * lv.z - lv.z;
+    // Pits catch less light.
+    let cavity = max((hl + hr + hu + hd) * 0.25 - hc, 0.0) * 0.8 * min(relief, 2.0);
+    // Gloss: a tight highlight where the slope faces halfway between the light and the viewer.
+    let hv = vec3(lv.x, lv.y, lv.z + 1.0);
+    let hn = 1.0 / sqrt(hv.x * hv.x + hv.y * hv.y + hv.z * hv.z);
+    let nh = (n.x * hv.x + n.y * hv.y + n.z * hv.z) * hn;
+    let flat_nh = hv.z * hn;
+    let gloss = clamp(max(pow24(max(nh, 0.0)) - pow24(flat_nh), 0.0) * 0.5, 0.0, 0.2);
+    let shade = clamp(diffuse * 0.9 - cavity, -0.5, 0.5);
+    // impasto::apply_shade, then the gloss lifts towards white.
+    var rgb = c.rgb;
+    if (shade >= 0.0) {
+        rgb = rgb + (vec3(1.0) - rgb) * shade;
+    } else {
+        rgb = rgb * (1.0 + shade);
+    }
+    rgb = rgb + (vec3(1.0) - rgb) * gloss;
+    return vec4(rgb, c.a);
+}
+
+// A layer's own pixel at document pixel d as the CPU compositor reads it before the mask: the stored colour, its paint
+// relief lit, then (for the Background) the paper's tint (compose::content::render_content_with).
+fn layer_texel(d: vec2<i32>) -> vec4<f32> {
+    var c = layer_texel_raw(d);
+    if ((op.flags & F_RELIEF) != 0u) {
+        c = relief_light(c, d);
+    }
+    if ((op.flags & F_PAPER) != 0u) {
+        c = paper_tint(c, d);
+    }
+    return c;
+}
+
 // ---- passes ---------------------------------------------------------------------------------
 
 // A layer's own pixels (raster / fill), times its mask.
@@ -860,6 +1040,12 @@ fn fs_content(in: VOut) -> @location(0) vec4<f32> {
     var c = layer_texel(d);
     c.a = c.a * mask_value(d);
     return c;
+}
+
+// The opaque paper: the root backdrop under every layer (compose::paper::fill_paper).
+@fragment
+fn fs_paper(in: VOut) -> @location(0) vec4<f32> {
+    return vec4(paper_at(doc_px(local(in.pos))), 1.0);
 }
 
 // Multiply alpha of A by the mask (isolated group content).

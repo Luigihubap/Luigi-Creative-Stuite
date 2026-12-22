@@ -135,14 +135,16 @@ pub const SHADER: &str = include_str!("compose.wgsl");
 /// maps (view and region) per pass.
 pub(crate) struct Bound {
     pub(crate) views: Vec<(Option<ResidentRef>, Option<ResidentRef>)>,
+    /// The height page of each pass that lights paint relief (`Role::Height`).
+    pub(crate) heights: Vec<Option<ResidentRef>>,
     pub(crate) keys: Vec<ResKey>,
     pub(crate) maps: Vec<Option<(wgpu::TextureView, Rect)>>,
 }
 
 /// Pass-level resources shared by every cell of a frame.
 pub(crate) struct FrameRes {
-    /// Tile area of each pass's (texture, mask) surface within the canvas tile grid.
-    pub(crate) areas: Vec<(Rect, Rect)>,
+    /// Tile area of each pass's (texture, mask, height) surface within the canvas tile grid.
+    pub(crate) areas: Vec<(Rect, Rect, Rect)>,
     pub(crate) luts: Vec<Option<(wgpu::Texture, wgpu::TextureView)>>,
     pub(crate) patterns: Vec<Option<wgpu::TextureView>>,
 }

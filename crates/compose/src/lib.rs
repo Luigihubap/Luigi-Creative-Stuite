@@ -44,6 +44,7 @@ use labsgraphics_raster::{Rgba8Image, Surface};
 use psblend as blend;
 
 pub use advanced::advanced_active;
+pub use paint_relief::{ReliefParams, relief_params};
 
 mod composite;
 mod content;

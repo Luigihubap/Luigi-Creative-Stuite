@@ -3887,3 +3887,250 @@ fn anti_aliased_drop_shadow_gated_neighbours_match_the_cpu() {
             .unwrap_or_else(|e| panic!("{e}"));
     }
 }
+
+// ---- Luigi Art's paper and paint relief on the GPU ------------------------------------------------
+//
+// The paper (`compose::paper`) and the lighting of paint thickness (`compose::paint_relief`) used to send the whole
+// document to the CPU compositor. They are drawn by `fs_paper` and by `layer_texel` now; every test below holds the GPU
+// (whole textures, then 256 px pages) to the CPU compositor within the usual one 8-bit step.
+
+use labsgraphics_doc::{CanvasSurface, CanvasTexture};
+use labsgraphics_raster::Surface as RasterSurface;
+
+fn paper(texture: CanvasTexture, scale: f32, color: Option<[u8; 3]>) -> CanvasSurface {
+    CanvasSurface { texture, color, scale }
+}
+
+/// A thickness map over `rect`: rolling ridges and grain, flat (0) in every third 24 px cell so the "only where there is
+/// paint" gates of the lighting run.
+fn thickness(rect: Rect, seed: u32) -> RasterSurface {
+    let mut s = RasterSurface::new(labsgraphics_doc::paint_height_format());
+    let (w, h) = (rect.width() as usize, rect.height() as usize);
+    let mut data = Vec::with_capacity(w * h);
+    for y in 0..h {
+        for x in 0..w {
+            let (gx, gy) = (rect.x0 + x as i32, rect.y0 + y as i32);
+            let ridge = 0.5 + 0.5 * (gx as f32 * 0.21 + seed as f32).sin() * (gy as f32 * 0.17).cos();
+            let grain = rnd(seed, (y * w + x) as u32);
+            let bare = (gx.div_euclid(24) + gy.div_euclid(24) + seed as i32).rem_euclid(3) == 0;
+            data.push(if bare { 0.0 } else { (ridge * 0.7 + grain * 0.3).clamp(0.0, 1.0) });
+        }
+    }
+    s.write_region(rect, &data);
+    s
+}
+
+/// A document with a real Background (white, with a gradient of painted greys on it so the paper's tint is fully, partly
+/// and not applied) and a translucent paint layer carrying thickness over `paint`.
+fn painted_doc(w: u32, h: u32, depth: SampleType, paint: Rect, seed: u32) -> Document {
+    let mut d = Document::with_background("t", Size::new(w, h), ColorMode::Rgb, depth, Color::WHITE);
+    let ch = d.pixel_format().channels();
+    let grey = Rect::new(w as i32 / 4, h as i32 / 4, w as i32 * 3 / 4, h as i32 * 3 / 4);
+    let mut data = Vec::new();
+    for _y in grey.y0..grey.y1 {
+        for x in grey.x0..grey.x1 {
+            let v = 0.55 + 0.45 * (x - grey.x0) as f32 / grey.width() as f32;
+            data.extend([v, v, v, 1.0].into_iter().take(ch));
+        }
+    }
+    d.layers[0].surface_mut().unwrap().write_region(grey, &data);
+    let mut l = noise_layer("paint", d.pixel_format(), paint, seed, 0.35);
+    l.paint_height = Some(thickness(paint, seed + 3));
+    d.layers.push(l);
+    d
+}
+
+/// Every canvas texture, at several scales and paper colours, over a Background and over nothing at all.
+#[test]
+fn luigi_art_paper_matches_cpu_for_every_texture_scale_and_colour() {
+    let Some(mut g) = gpu() else { return };
+    for texture in CanvasTexture::ALL {
+        for (scale, color) in [(100.0, None), (37.0, Some([245, 230, 200])), (250.0, Some([20, 40, 90]))] {
+            let mut d = painted_doc(72, 60, SampleType::U8, Rect::new(6, 6, 60, 50), 5);
+            d.layers[1].paint_height = None;
+            d.canvas_surface = paper(texture, scale, color);
+            check(&mut g, &d, &format!("{texture:?} scale {scale} colour {color:?} over a Background"));
+        }
+    }
+    // No Background: the paper is the backdrop under translucent layers (and shows where nothing is painted).
+    for texture in [CanvasTexture::PlainWhite, CanvasTexture::Watercolor, CanvasTexture::RoughCanvas] {
+        let mut d = Document::new("t", Size::new(70, 52), ColorMode::Rgb, SampleType::U8);
+        d.layers.push(noise_layer("a", d.pixel_format(), Rect::new(4, 4, 50, 40), 31, 0.0));
+        d.layers.push(noise_layer("b", d.pixel_format(), Rect::new(30, 12, 68, 50), 32, 0.2));
+        d.canvas_surface = paper(texture, 100.0, Some([240, 225, 190]));
+        check(&mut g, &d, &format!("{texture:?} as the backdrop"));
+    }
+}
+
+/// A paper that tints the Background in every depth the compositor holds, and with the Background hidden, opaque layers
+/// over it, or its own opacity and blend mode changed.
+#[test]
+fn luigi_art_paper_background_variants_match_cpu() {
+    let Some(mut g) = gpu() else { return };
+    for depth in [SampleType::U8, SampleType::U16, SampleType::F32] {
+        let mut d = painted_doc(64, 48, depth, Rect::new(8, 8, 56, 40), 9);
+        d.layers[1].paint_height = None;
+        d.canvas_surface = paper(CanvasTexture::ColdPressed, 80.0, Some([250, 240, 220]));
+        check(&mut g, &d, &format!("{depth:?} Background"));
+    }
+    for (what, edit) in [
+        ("hidden", (|d: &mut Document| d.layers[0].visible = false) as fn(&mut Document)),
+        ("half opacity", |d: &mut Document| d.layers[0].opacity = 0.5),
+        ("multiply", |d: &mut Document| d.layers[0].blend = BlendMode::Multiply),
+        ("with a mask", |d: &mut Document| d.layers[0].mask = Some(mask(Rect::new(0, 0, 64, 48), 3, 0.6))),
+    ] {
+        let mut d = painted_doc(64, 48, SampleType::U8, Rect::new(8, 8, 56, 40), 10);
+        d.layers[1].paint_height = None;
+        d.canvas_surface = paper(CanvasTexture::Handmade, 100.0, Some([245, 235, 215]));
+        edit(&mut d);
+        check(&mut g, &d, &format!("Background {what}"));
+    }
+}
+
+/// Paint thickness lit from every direction, height and strength, in each depth.
+#[test]
+fn paint_relief_matches_cpu_for_every_light_and_depth() {
+    let Some(mut g) = gpu() else { return };
+    let lights = [(135.0, 50.0, 100.0), (0.0, 10.0, 100.0), (270.0, 89.0, 300.0), (45.0, 30.0, 30.0), (200.0, 90.0, 100.0), (90.0, 1.0, 400.0)];
+    for (az, el, relief) in lights {
+        for depth in [SampleType::U8, SampleType::U16, SampleType::F32] {
+            let mut d = painted_doc(80, 64, depth, Rect::new(6, 6, 74, 58), 7);
+            d.paint_light.azimuth = az;
+            d.paint_light.elevation = el;
+            d.paint_light.relief = relief;
+            check(&mut g, &d, &format!("relief light {az}/{el}/{relief} at {depth:?}"));
+        }
+    }
+    // A flat light lights nothing (and is not a relief pass at all).
+    let mut d = painted_doc(80, 64, SampleType::U8, Rect::new(6, 6, 74, 58), 7);
+    d.paint_light.relief = 0.0;
+    check(&mut g, &d, "flat light");
+}
+
+/// The relief on the Background itself (the paint is on it), under a textured paper whose tooth lifts and sinks the paint.
+#[test]
+fn paint_relief_with_paper_height_matches_cpu() {
+    let Some(mut g) = gpu() else { return };
+    for texture in CanvasTexture::ALL {
+        let mut d = painted_doc(76, 60, SampleType::U8, Rect::new(5, 5, 70, 55), 11);
+        d.canvas_surface = paper(texture, 100.0, Some([248, 238, 218]));
+        check(&mut g, &d, &format!("relief on {texture:?}"));
+    }
+    // Thickness painted straight onto the Background layer.
+    let mut d = painted_doc(76, 60, SampleType::U8, Rect::new(5, 5, 70, 55), 12);
+    d.layers[0].paint_height = Some(thickness(Rect::new(0, 0, 76, 60), 13));
+    d.canvas_surface = paper(CanvasTexture::RoughCanvas, 60.0, None);
+    check(&mut g, &d, "thick Background on rough canvas");
+}
+
+/// Height pages are cut at the page, chunk and tile edges: a pixel on one side lights from heights on the other. Documents
+/// crossing a 256 px tile and page edge (the paged compositor), a 1024 px chunk edge and the 2048 px page edge (the default
+/// compositor), in both directions, with and without the paper.
+#[test]
+fn paint_relief_has_no_seams_at_tile_chunk_and_page_edges() {
+    let Some(mut g) = gpu() else { return };
+    for (w, h) in [(2120u32, 36u32), (36, 2120)] {
+        for texture in [CanvasTexture::PlainWhite, CanvasTexture::ColdPressed] {
+            let mut d = painted_doc(w, h, SampleType::U8, Rect::new(0, 0, w as i32, h as i32), 21);
+            // Ridges with no bare cells would hide a seam in flat areas: make the whole thing thick.
+            d.layers[1].paint_height = Some({
+                let r = Rect::new(0, 0, w as i32, h as i32);
+                let mut s = RasterSurface::new(labsgraphics_doc::paint_height_format());
+                let data: Vec<f32> = (0..w * h).map(|i| 0.2 + 0.8 * rnd(77, i)).collect();
+                s.write_region(r, &data);
+                s
+            });
+            d.canvas_surface = paper(texture, 100.0, None);
+            check(&mut g, &d, &format!("{w}x{h} thick paint on {texture:?}"));
+        }
+    }
+}
+
+/// A blob of thickness straddling the corner where four 256 px tiles (and four pages of the paged compositor) meet, while
+/// the tiles around it hold no thickness at all.
+#[test]
+fn paint_relief_blob_on_a_four_tile_corner_matches_cpu() {
+    let Some(mut g) = gpu() else { return };
+    let mut d = Document::with_background("t", Size::new(520, 520), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    let mut l = noise_layer("paint", d.pixel_format(), Rect::new(0, 0, 520, 520), 3, 0.5);
+    let mut s = RasterSurface::new(labsgraphics_doc::paint_height_format());
+    let blob = Rect::new(236, 236, 276, 276);
+    let data: Vec<f32> = (0..blob.width() * blob.height()).map(|i| 0.3 + 0.7 * rnd(5, i)).collect();
+    s.write_region(blob, &data);
+    l.paint_height = Some(s);
+    d.layers.push(l);
+    check(&mut g, &d, "blob across a four-tile corner");
+    d.canvas_surface = paper(CanvasTexture::Washi, 100.0, Some([245, 238, 220]));
+    check(&mut g, &d, "the same blob on washi paper");
+}
+
+/// The GPU follows edits: thickness painted into one tile, the light turned, the paper changed, a layer hidden and its
+/// thickness removed, each also drawn over a sub-rectangle as a damaged-region refresh is.
+#[test]
+fn paper_and_relief_follow_incremental_edits() {
+    let Some(mut g) = gpu() else { return };
+    let mut d = painted_doc(300, 270, SampleType::U8, Rect::new(10, 10, 290, 260), 15);
+    check(&mut g, &d, "initial");
+    d.layers[1].paint_height.as_mut().unwrap().fill_rect(Rect::new(250, 100, 270, 120), &[0.95]);
+    check(&mut g, &d, "thickness painted next to a tile edge");
+    diff_rect(&mut g, &d, Rect::new(240, 90, 280, 130), "damaged rect around the new thickness").unwrap_or_else(|e| panic!("{e}"));
+    d.layers[1].paint_height.as_mut().unwrap().fill_rect(Rect::new(256, 0, 300, 270), &[0.0]);
+    check(&mut g, &d, "thickness erased in the next tile");
+    d.paint_light.azimuth = 300.0;
+    check(&mut g, &d, "light turned");
+    d.canvas_surface = paper(CanvasTexture::Watercolor, 120.0, Some([240, 230, 205]));
+    check(&mut g, &d, "paper textured");
+    d.canvas_surface.scale = 45.0;
+    check(&mut g, &d, "paper rescaled");
+    d.canvas_surface.color = None;
+    check(&mut g, &d, "paper colour cleared");
+    d.layers[1].visible = false;
+    check(&mut g, &d, "paint hidden");
+    d.layers[1].visible = true;
+    d.layers[1].paint_height = None;
+    check(&mut g, &d, "thickness removed");
+    d.canvas_surface = CanvasSurface::default();
+    check(&mut g, &d, "plain white again");
+}
+
+/// Relief layers among the other layer features: opacity, blend modes, masks, clipping, groups, runs of plain layers the
+/// executor batches (a relief layer must break such a run rather than join it) and layer effects.
+#[test]
+fn paint_relief_composes_with_masks_blend_modes_clipping_groups_and_effects() {
+    let Some(mut g) = gpu() else { return };
+    let rect = Rect::new(4, 4, 76, 60);
+    let relief_layer = |name: &str, seed: u32| {
+        let mut l = noise_layer(name, PixelFormat::RGBA8, rect, seed, 0.3);
+        l.paint_height = Some(thickness(rect, seed + 1));
+        l
+    };
+    let plain = |name: &str, seed: u32| noise_layer(name, PixelFormat::RGBA8, rect, seed, 0.3);
+    for texture in [CanvasTexture::PlainWhite, CanvasTexture::Handmade] {
+        let mut d = Document::with_background("t", Size::new(80, 64), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+        d.canvas_surface = paper(texture, 100.0, None);
+        // Plain Normal layers around a relief layer: the batch run is cut at it.
+        let mut multiply = relief_layer("multiply", 40);
+        multiply.blend = BlendMode::Multiply;
+        multiply.opacity = 0.6;
+        multiply.mask = Some(mask(rect, 41, 1.0));
+        let mut clipped = plain("clipped", 42);
+        clipped.clipped = true;
+        let mut fill = relief_layer("fill", 43);
+        fill.fill_opacity = 0.5;
+        d.layers.extend([plain("p1", 44), plain("p2", 45), relief_layer("r1", 46), plain("p3", 47), plain("p4", 48), multiply, clipped, fill]);
+        let grp = Layer::group("g", vec![relief_layer("in1", 49), plain("in2", 50)]);
+        d.layers.push(grp);
+        let mut isolated = Layer::group("iso", vec![relief_layer("in3", 51), relief_layer("in4", 52)]);
+        isolated.blend = BlendMode::Overlay;
+        isolated.opacity = 0.8;
+        d.layers.push(isolated);
+        check(&mut g, &d, &format!("relief among layer features on {texture:?}"));
+    }
+    // Effects build from the layer's content, which carries its relief and, for the Background, its paper.
+    let mut d = Document::with_background("fx", Size::new(80, 64), ColorMode::Rgb, SampleType::U8, Color::WHITE);
+    d.canvas_surface = paper(CanvasTexture::ColdPressed, 100.0, None);
+    let mut l = relief_layer("shadowed", 60);
+    l.effects.items = vec![Effect::DropShadow(shadow(BlendMode::Multiply, 0.75, 120.0, 5.0, 4.0, 0.0))];
+    d.layers.push(l);
+    fx_check(&mut g, &d, "relief layer with a drop shadow over paper");
+}

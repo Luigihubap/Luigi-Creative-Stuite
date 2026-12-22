@@ -1,8 +1,8 @@
 use super::lower::{
     Paint, adjustment_on_gpu, adjustment_program, check_gradient_stops, gradient_rows, placement, single_content_pass, stroke_widths, style_index,
 };
-use super::types::{Checkpoint, DocCtx, FxLayer, Kernel, MapRef, MaskUse, Pass, Role, SurfaceRef, TexUse, Unsupported};
-use super::{Adjustment, BlendMode, Effect, Fill, FxPaint, Glow, Layer, LayerContent, LayerId, Plan, Rect, Slot, Surface, bounds, has_effects};
+use super::types::{Checkpoint, DocCtx, FxLayer, Kernel, MapRef, MaskUse, PaperUse, Pass, ReliefUse, Role, SurfaceRef, TexUse, Unsupported};
+use super::{Adjustment, BlendMode, Document, Effect, Fill, FxPaint, Glow, Layer, LayerContent, LayerId, Plan, Rect, Slot, Surface, bounds, has_effects};
 
 pub(super) struct Planner<'a> {
     passes: Vec<Pass<'a>>,
@@ -121,6 +121,12 @@ pub const F_TEXT_GAMMA: u32 = 8192;
 /// (`p0.x`) inside the shape, times the shape's alpha: `FxInit` `INIT_INSIDE` then
 /// `INIT_ALPHA` in the merge, for a layer with no interior effects between them.
 pub const F_LAYER_SHAPE: u32 = 1_048_576;
+
+/// Layer content passes: light the layer's paint relief from the height page bound in `tex_b` (`relief_light`).
+pub const F_RELIEF: u32 = 4_194_304;
+
+/// Layer content passes: the layer is the Background; its blank pixels take the paper's colour and tooth (`paper_tint`).
+pub const F_PAPER: u32 = 8_388_608;
 
 /// A layer's Blend If ranges for `F_BLEND_IF`: Gray, then the colour channels, each as
 /// [this layer, underlying layer]; every range as two floats, `black low × 256 + black high` and
@@ -248,6 +254,45 @@ impl<'a> Planner<'a> {
         self.emit(Pass::new(Kernel::Clear, 0))
     }
 
+    /// The root backdrop: transparent, or Luigi Art's opaque paper when its texture or colour shows
+    /// (`compose::multichannel::backdrop_with`).
+    pub(super) fn root_backdrop(&mut self) -> Slot {
+        let doc = self.cx.doc;
+        if !doc.canvas_surface.affects_canvas() {
+            return self.clear();
+        }
+        let mut p = Pass::new(Kernel::Paper, 0);
+        p.paper = Some(paper_use(doc, false));
+        self.emit(p)
+    }
+
+    /// Whether `layer` is the Background layer a visible paper tints (`compose::paper::tint_of`).
+    fn takes_paper_tint(&self, layer: &Layer) -> bool {
+        let doc = self.cx.doc;
+        doc.canvas_surface.affects_canvas() && doc.is_background(layer.id)
+    }
+
+    /// Give a layer's content pass what it needs to light its paint relief and take the paper's tint, in the order
+    /// the CPU does (`compose::content::render_content_with`): relief, then paper, then the mask.
+    fn decorate(&self, p: &mut Pass<'a>, layer: &'a Layer) -> Result<(), Unsupported> {
+        let doc = self.cx.doc;
+        if let (Some(height), LayerContent::Raster(_)) = (layer.paint_height.as_ref(), &layer.content) {
+            // The shader reads heights outside the stored tiles as 0, as a fresh height surface holds them.
+            if height.default_pixel().iter().any(|v| *v != 0.0) {
+                return Err(Unsupported(format!("paint thickness on `{}` with a raised default (composited on the CPU)", layer.name)));
+            }
+            if let Some(r) = labsgraphics_compose::relief_params(doc) {
+                p.relief = Some(ReliefUse { layer: layer.id, surface: height, light: r.light_vector, relief: r.relief });
+            }
+        }
+        let tint = self.takes_paper_tint(layer);
+        // The paper's tooth also lifts and sinks the paint where there is paint: a relief needs its height.
+        if tint || (p.relief.is_some() && doc.canvas_surface.texture_strength() > 0.0) {
+            p.paper = Some(paper_use(doc, tint));
+        }
+        Ok(())
+    }
+
     /// composite_stack: returns the new backdrop (consumes `backdrop`).
     fn stack(&mut self, layers: &'a [Layer], backdrop: Slot) -> Result<Slot, Unsupported> {
         self.stack_inner(layers, backdrop, None)
@@ -364,9 +409,10 @@ impl<'a> Planner<'a> {
             return Err(Unsupported("too many nested layers to plan for the GPU (composited on the CPU)".into()));
         }
         self.check_advanced(layer, clipped)?;
-        // Paint thickness is lit by the CPU compositor (`compose::paint_relief`): no GPU kernel for it.
-        if layer.paint_height.is_some() && matches!(layer.content, LayerContent::Raster(_)) {
-            return Err(Unsupported(format!("paint thickness on `{}` (composited on the CPU)", layer.name)));
+        // The paper's tint is applied to a raster Background in its content pass; any other kind of Background
+        // (a group, a shape with a stroke…) takes it on the CPU.
+        if self.takes_paper_tint(layer) && !matches!(layer.content, LayerContent::Raster(_)) {
+            return Err(Unsupported(format!("canvas texture or colour on the non-raster Background `{}` (composited on the CPU)", layer.name)));
         }
         self.restricted(layer, backdrop, |s, b| s.layer_any(layer, clipped, b))
     }
@@ -701,6 +747,7 @@ impl<'a> Planner<'a> {
                 }
             }
         }
+        self.decorate(&mut p, layer)?;
         Ok(p)
     }
 
@@ -1468,4 +1515,25 @@ impl<'a> Planner<'a> {
 /// Adjustment Fill belongs inside the special blend modes; other modes use it as coverage.
 fn adjustment_fill(layer: &Layer, opacity: f32) -> (f32, f32) {
     if layer.fill_opacity < 1.0 && labsgraphics_compose::psblend::fill_is_special(layer.blend) { (layer.opacity, layer.fill_opacity) } else { (opacity, 1.0) }
+}
+
+/// The index the shader's `paper_height` switches on for `texture` (keep in step with `compose.wgsl`).
+pub(crate) fn texture_index(texture: labsgraphics_doc::CanvasTexture) -> u32 {
+    use labsgraphics_doc::CanvasTexture as T;
+    match texture {
+        T::PlainWhite => 0,
+        T::SmoothPaper => 1,
+        T::HotPressed => 2,
+        T::ColdPressed => 3,
+        T::Watercolor => 4,
+        T::Handmade => 5,
+        T::Washi => 6,
+        T::RoughCanvas => 7,
+    }
+}
+
+/// The paper of `doc` for a pass (`tint`: the layer is the Background the paper tints).
+fn paper_use(doc: &Document, tint: bool) -> PaperUse {
+    let s = doc.canvas_surface.clamped();
+    PaperUse { texture: texture_index(s.texture), scale: s.scale / 100.0, strength: s.texture_strength(), rgb: s.rgb(), tint }
 }

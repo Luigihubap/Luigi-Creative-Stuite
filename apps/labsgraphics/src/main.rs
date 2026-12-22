@@ -688,6 +688,15 @@ fn main() -> eframe::Result {
         let shown = unclean_notice_shown.clone();
         move || nightly_session::finish_once(&shared, shown.load(std::sync::atomic::Ordering::Relaxed))
     };
+    // Open as the splash, remembering the main window the app returns to.
+    let main_window = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let remember = main_window.clone();
+    let mut options = options;
+    options.window_builder = Some(Box::new(move |builder| {
+        let main = restored_window(builder);
+        *remember.lock().unwrap_or_else(|e| e.into_inner()) = Some(main.clone());
+        labsgraphics_ui_egui::splash::window(main)
+    }));
     let result = eframe::run_native(
         os_window::name_for(os_window::identity()),
         options,
@@ -723,6 +732,9 @@ fn main() -> eframe::Result {
             // the first (R71); the app then runs on that context.
             LabsGraphicsApp::setup_window(&cc.egui_ctx, Default::default(), decision, services::config_dir().as_deref());
             let mut app = LabsGraphicsApp::with_context(cc.egui_ctx.clone(), session, services);
+            if let Some(main) = main_window.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                app.show_splash(main);
+            }
             app.open_suite(&cc.egui_ctx);
             app.min_frame_ms = uncapped.then_some(1000.0 / 240.0);
             // Only the title bar's free gap drags the window, never the menus (mac_window.rs).

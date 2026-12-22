@@ -37,6 +37,12 @@ pub(crate) fn batch_op_words(p: &plan::Pass<'_>, tex: Option<[i32; 4]>, mask: Op
 /// The words of a pass's uniform record (`Op` in compose.wgsl).
 fn op_values(p: &plan::Pass<'_>, tex: Option<[i32; 4]>, mask: Option<[i32; 4]>, map: Option<Rect>) -> Vec<W> {
     let mut flags = p.flags;
+    if p.relief.is_some() {
+        flags |= plan::F_RELIEF;
+    }
+    if p.paper.is_some_and(|x| x.tint) {
+        flags |= plan::F_PAPER;
+    }
     let (mut to, mut ts, mut mo, mut ms) = ([0; 2], [0; 2], [0; 2], [0; 2]);
     if let Some(r) = tex {
         flags |= 4;
@@ -82,8 +88,21 @@ fn op_values(p: &plan::Pass<'_>, tex: Option<[i32; 4]>, mask: Option<[i32; 4]>, 
     }
     v.extend([I(mpo[0]), I(mpo[1]), I(mps[0]), I(mps[1])]);
     v.extend(p.extra.iter().map(|f| F(*f)));
-    // q0..q4: only `fs_layerbatch` reads them (`batch_op_words`).
-    v.extend((0..20).map(|_| F(0.0)));
+    // q0..q4: `fs_layerbatch` reads them (`batch_op_words`), and so do the paper and relief of a pass that is never
+    // batched (`lead` in `batch_runs`): q0 = light vector, q1 = (relief, paper texture, paper scale, paper strength),
+    // q2 = paper colour. The words are zero otherwise.
+    let q = [
+        p.relief.as_ref().map_or([0.0; 4], |r| [r.light[0], r.light[1], r.light[2], r.relief]),
+        {
+            // The relief strength is the relief's own; the paper words are zero when there is no paper.
+            let relief = p.relief.as_ref().map_or(0.0, |r| r.relief);
+            p.paper.map_or([relief, 0.0, 0.0, 0.0], |x| [relief, x.texture as f32, x.scale, x.strength])
+        },
+        p.paper.map_or([0.0; 4], |x| [x.rgb[0], x.rgb[1], x.rgb[2], 0.0]),
+        [0.0; 4],
+        [0.0; 4],
+    ];
+    v.extend(q.iter().flatten().map(|f| F(*f)));
     v
 }
 
@@ -124,7 +143,8 @@ pub(crate) fn batch_runs(plan: &Plan<'_>) -> Vec<usize> {
             dst != plan.root
         })
         .collect();
-    let lead = |p: &plan::Pass<'_>| p.kernel == Kernel::LayerBlend && p.clip.is_none() && !p.gradient;
+    // A relief or paper pass keeps its parameters in the words the extra layers use, so it is never batched.
+    let lead = |p: &plan::Pass<'_>| p.kernel == Kernel::LayerBlend && p.clip.is_none() && !p.gradient && p.relief.is_none() && p.paper.is_none();
     let extra = |p: &plan::Pass<'_>| lead(p) && p.mask.is_none() && p.flags & plan::F_TEXT_GAMMA == 0 && p.mode != labsgraphics_color::BlendMode::Dissolve;
     (0..n)
         .map(|i| {
