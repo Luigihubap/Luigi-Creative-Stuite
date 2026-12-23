@@ -24,3 +24,8 @@ Passed: 28 paint impasto tests (1 new), 7 engine Acrylic tests, 31 engine Mixer 
 Timing of the height-update step alone (test build, 1 core): 500 tiles 16.6 ms -> 0.08 ms,
 2000 tiles 72 ms -> 0.13 ms. Whole-app stroke speed was not measured.
 Not changed: the Impasto Smudge recalculation on pen lift.
+
+## Added: Quick paint buttons (Tools tab, owner edition)
+Six paint brushes and three smudges, one click each, using existing presets. Mouse strokes use the
+presets' Mouse Pressure; pen pressure overrides it. Interface crate passes `cargo check`.
+Not tried in the running app, with a mouse or with a pen.

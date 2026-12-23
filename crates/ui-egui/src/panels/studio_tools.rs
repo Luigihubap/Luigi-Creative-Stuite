@@ -21,6 +21,9 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     ui.data_mut(|d| d.insert_temp(tab_id, tab));
     ui.add_space(6.0);
     if tab == 0 {
+        if paint::SIGNATURE_PAINT {
+            quick_paint(app, ui);
+        }
         // Each button picks the real tool (the same choice as the tool strip); the active tool shows selected.
         const TOOLS: [(&str, &str, crate::state::Tool); 11] = [
             ("Pencil", "Pencil Tool", crate::state::Tool::Pencil),
@@ -58,6 +61,8 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         });
         if let Some((label, tool)) = picked {
             crate::tool_memory::select(app, tool);
+            // Swap in this tool's own brush now, so the next frame can't overwrite what is set below.
+            crate::paint_mouse::sync_tool_brush(app);
             if label == "Graphite" {
                 use_graphite(app, ui);
             } else if label == "Acrylic" {
@@ -204,6 +209,115 @@ fn acrylic_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             Ok(r) => app.ui.status = format!("Acrylic painting: {} strokes", r.get("strokes").and_then(|v| v.as_u64()).unwrap_or(0)),
             Err(e) => app.ui.status = e,
         }
+    }
+}
+
+/// A one-click painting setup: a built-in preset plus the tool and settings that go with it.
+struct QuickBrush {
+    label: &'static str,
+    preset: &'static str,
+    hover: &'static str,
+    size: f32,
+    /// Stroke smoothing, 0..1: steadies a mouse.
+    smoothing: f32,
+    /// `Some((strength, bristles))` in percent makes this a Smudge brush.
+    smudge: Option<(f32, f32)>,
+}
+
+const fn quick(label: &'static str, preset: &'static str, hover: &'static str, size: f32, smoothing: f32, smudge: Option<(f32, f32)>) -> QuickBrush {
+    QuickBrush { label, preset, hover, size, smoothing, smudge }
+}
+
+/// The Painter's Shelf: six painting brushes, then three paint smudges.
+const QUICK_BRUSHES: [QuickBrush; 9] = [
+    quick("Block-in", "Oil Flat Bristle", "Big shapes and first colours", 60.0, 0.15, None),
+    quick("Oil Blend", "Soft Oil Blend", "Thin, soft layers between colours", 90.0, 0.15, None),
+    quick("Dry Brush", "Dry Scumble", "Broken, textured colour", 80.0, 0.1, None),
+    quick("Palette Knife", "Palette Knife", "Flat, sharp-edged strokes", 55.0, 0.15, None),
+    quick("Detail", "Oil Filbert", "Eyes, lips and small shapes", 12.0, 0.35, None),
+    quick("Highlight", "Thick Paint", "Small raised-looking marks", 16.0, 0.25, None),
+    quick("Soft Skin Blend", "Smudge: Skin Blend", "Gentle blend with a few brush marks", 60.0, 0.15, Some((45.0, 22.0))),
+    quick("Bristle Drag", "Smudge: Hair Flow", "Streaky drag for hair and fur", 45.0, 0.2, Some((72.0, 70.0))),
+    quick("Knife Drag", "Smudge: Knife Drag", "Long, firm-edged pull of wet colour", 80.0, 0.2, Some((88.0, 28.0))),
+];
+
+/// A large shelf button: a little painted mark that shows the brush's character, over its name.
+fn shelf_button(ui: &mut egui::Ui, q: &QuickBrush, index: usize, width: f32, on: bool) -> egui::Response {
+    const PAINT: [[u8; 3]; 9] =
+        [[196, 98, 62], [78, 132, 168], [190, 152, 82], [128, 146, 104], [164, 92, 128], [238, 224, 178], [208, 148, 122], [150, 112, 82], [104, 140, 150]];
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 52.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, ui.is_enabled(), on, q.label));
+    let visuals = ui.style().interact_selectable(&response, on);
+    let painter = ui.painter_at(rect);
+    painter.rect(rect, 6.0, visuals.weak_bg_fill, visuals.bg_stroke, egui::StrokeKind::Inside);
+    let [red, green, blue] = PAINT[index % PAINT.len()];
+    let color = egui::Color32::from_rgb(red, green, blue);
+    let (left, span, mid) = (rect.left() + 9.0, rect.width() - 18.0, rect.top() + 17.0);
+    // Line count, spacing, width and raggedness of the swatch, by brush.
+    let (lines, gap, thick, ragged) = match index {
+        0 => (5, 3.0, 3.0, 5.0),
+        1 => (3, 4.0, 6.0, 1.0),
+        2 => (6, 2.8, 1.0, 12.0),
+        3 => (1, 0.0, 12.0, 0.0),
+        4 => (1, 0.0, 2.0, 0.0),
+        5 => (1, 0.0, 6.0, 0.0),
+        6 => (4, 3.2, 4.0, 2.0),
+        7 => (7, 2.2, 1.0, 10.0),
+        _ => (3, 4.2, 3.6, 3.0),
+    };
+    for line in 0..lines {
+        let y = mid + (line as f32 - (lines - 1) as f32 / 2.0) * gap;
+        let start = left + ragged * ((line * 3) % 4) as f32 / 3.0;
+        let end = left + span - ragged * ((line * 5 + 1) % 4) as f32 / 3.0;
+        let bend = if index == 3 || index == 8 { 0.0 } else { 2.0 };
+        painter.line_segment([egui::pos2(start, y + bend), egui::pos2(end, y - bend)], egui::Stroke::new(thick, color));
+    }
+    painter.text(egui::pos2(rect.center().x, rect.bottom() - 11.0), egui::Align2::CENTER_CENTER, q.label, egui::FontId::proportional(11.5), visuals.text_color());
+    response
+}
+
+/// The Painter's Shelf. Mouse strokes use each preset's Mouse Pressure; a pen's own
+/// pressure takes over as soon as one is connected.
+fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    ui.label(egui::RichText::new("Painter's Shelf").strong().size(15.0));
+    let mut picked: Option<&QuickBrush> = None;
+    let width = ((ui.available_width() - 4.0) / 2.0).clamp(96.0, 150.0);
+    for (section, (start, count, columns)) in [(0, 6, 2), (6, 3, 2)].into_iter().enumerate() {
+        if section == 1 {
+            ui.add_space(4.0);
+            ui.label(egui::RichText::new("Paint smudges").size(11.0).weak());
+        }
+        egui::Grid::new(ui.id().with(("quick_paint", section))).spacing([4.0, 4.0]).show(ui, |ui| {
+            for (i, q) in QUICK_BRUSHES.iter().enumerate().skip(start).take(count) {
+                let tool = if q.smudge.is_some() { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
+                let on = app.ui.tool == tool && app.session.tools.current_preset.as_deref() == Some(q.preset);
+                if shelf_button(ui, q, i, width, on).on_hover_text(q.hover).clicked() {
+                    picked = Some(q);
+                }
+                if (i - start) % columns == columns - 1 {
+                    ui.end_row();
+                }
+            }
+        });
+    }
+    ui.add_space(6.0);
+    let Some(q) = picked else { return };
+    leave_graphite(app, ui);
+    let tool = if q.smudge.is_some() { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
+    crate::tool_memory::select(app, tool);
+    // Swap in this tool's own brush now, so the next frame can't overwrite what is set below.
+    crate::paint_mouse::sync_tool_brush(app);
+    super::brush_panel::run_or_status(app, "tools.setBrush", serde_json::json!({ "preset": q.preset }));
+    let brush = &mut app.session.tools.brush;
+    brush.size = q.size;
+    brush.smoothing.enabled = true;
+    brush.smoothing.amount = q.smoothing;
+    app.session.tools.brush_changed();
+    if let Some((strength, bristles)) = q.smudge {
+        app.ui.tool_options.strength = strength;
+        app.ui.tool_options.bristles = bristles;
+        // Impasto Mix would replace the paint smudge's streaks with its own marks.
+        app.ui.tool_options.impasto_mode = "off".into();
     }
 }
 

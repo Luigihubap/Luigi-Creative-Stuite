@@ -440,6 +440,8 @@ pub struct Smudge {
     /// laying down its own random share of the carried colour, so the paint is dragged in bristle
     /// streaks that follow the stroke direction instead of a soft even blur. 0 = off.
     bristles: f32,
+    /// Reused x-thread samples for the canvas tooth; avoids hashing the same column once per row.
+    tooth_x: Vec<f32>,
     /// Centre of the last dab that moved the stroke, and the smoothed stroke direction (unit).
     last: Option<(f32, f32)>,
     dir: Option<(f32, f32)>,
@@ -459,6 +461,28 @@ fn lane_noise(i: i32) -> f32 {
     h = h.wrapping_mul(0x297A_2D39);
     h ^= h >> 15;
     (h >> 8) as f32 / (1u32 << 24) as f32
+}
+
+/// Smoothly varying [`lane_noise`] at `t`, so neighbouring bristles blend without hard stripes.
+fn soft_noise(t: f32) -> f32 {
+    let i = t.floor();
+    let f = t - i;
+    let a = lane_noise(i as i32);
+    a + (lane_noise((i as i32).wrapping_add(1)) - a) * f * f * (3.0 - 2.0 * f)
+}
+
+/// Canvas tooth height (0..1) at a canvas position, given the two reusable thread samples.
+/// Keeping the x/y noise separate lets a dab calculate each thread only once per column/row.
+#[inline]
+fn canvas_tooth_with_noise(x_noise: f32, y_noise: f32, x: i32, y: i32) -> f32 {
+    let weave = x_noise * 0.5 + y_noise * 0.5;
+    let grain = lane_noise(x.wrapping_mul(7919).wrapping_add(y.wrapping_mul(104_729)));
+    weave * 0.75 + grain * 0.25
+}
+
+#[cfg(test)]
+fn canvas_tooth(x: i32, y: i32) -> f32 {
+    canvas_tooth_with_noise(soft_noise(x as f32 / 2.6), soft_noise(y as f32 / 2.6 + 71.3), x, y)
 }
 
 /// Side of the cells of [`Smudge`]'s pre-stroke pixels (dense cells, as a map lookup per pixel is slow).
@@ -509,6 +533,7 @@ impl Smudge {
             mode: BlendMode::Normal,
             origin: Default::default(),
             bristles: 0.0,
+            tooth_x: Vec::new(),
             last: None,
             dir: None,
             impasto: None,
@@ -720,6 +745,13 @@ impl Smudge {
         let lane_dir = if bristles > 0.0 { self.dir } else { None };
         // Lane width follows the brush size (about 18 lanes across a full tip).
         let lane_w = ((2 * r) as f32 / 18.0).clamp(1.2, 5.0);
+        let tooth = (bristles * 4.0).min(1.0) * 0.65;
+        let skip_scale = 1.0 / (lane_w * 9.0);
+        let (x0, x1, y0, y1) = (fp.rect.x0.max(wr.x0), fp.rect.x1.min(wr.x1), fp.rect.y0.max(wr.y0), fp.rect.y1.min(wr.y1));
+        if lane_dir.is_some() {
+            self.tooth_x.clear();
+            self.tooth_x.extend((x0..x1).map(|x| soft_noise(x as f32 / 2.6)));
+        }
         let alpha = self.alpha.filter(|a| *a < n);
         let blend = (self.mode != BlendMode::Normal && (3..=16).contains(&n) && alpha.is_none_or(|a| a >= 3)).then_some(self.mode);
         let mut cell: Option<((i32, i32), &mut Vec<f32>)> = None;
@@ -748,14 +780,24 @@ impl Smudge {
             }
             c
         });
-        // Lay down the carried colour.
-        for y in fp.rect.y0.max(wr.y0)..fp.rect.y1.min(wr.y1) {
-            for x in fp.rect.x0.max(wr.x0)..fp.rect.x1.min(wr.x1) {
+        // Lay down the carried colour. The horizontal canvas thread is shared by every row;
+        // sample the vertical thread once per row instead of hashing both directions per pixel.
+        for y in y0..y1 {
+            let y_tooth = if lane_dir.is_some() { soft_noise(y as f32 / 2.6 + 71.3) } else { 0.0 };
+            for x in x0..x1 {
                 let mut cov = fp.at(x, y);
                 if let Some((dx, dy)) = lane_dir {
                     // The distance across the stroke from the dab centre picks the lane.
                     let u = (x as f32 + 0.5 - fx) * -dy + (y as f32 + 0.5 - fy) * dx;
-                    cov *= 1.0 - bristles * lane_noise((u / lane_w).floor() as i32);
+                    let v = (x as f32 + 0.5) * dx + (y as f32 + 0.5) * dy;
+                    let lane = u / lane_w;
+                    // Uneven bristles (broad clumps and fine hairs) that skip slowly along the stroke.
+                    let hair = soft_noise(lane) * 0.65 + soft_noise(lane * 0.37 + 19.0) * 0.35;
+                    let skip = soft_noise(v * skip_scale + lane.floor() * 5.7);
+                    cov *= 1.0 - bristles * (hair * 0.8 + skip * 0.2);
+                    // Paint catches on the raised canvas and thins in the valleys.
+                    let canvas = canvas_tooth_with_noise(self.tooth_x[(x - x0) as usize], y_tooth, x, y);
+                    cov *= 1.0 - tooth * (1.0 - canvas);
                 }
                 let k = cov * self.strength;
                 let (qx, qy) = (x - cx + r, y - cy + r);
@@ -810,7 +852,15 @@ impl Smudge {
                 }
                 let src = &work.data[work.index(cx - r + qx0 as i32, y) * n..][..(qx1 - qx0) * n];
                 let dst = &mut carry[(qy * side + qx0) * n..(qy * side + qx1) * n];
-                for (px, cv) in src.chunks_exact(n).zip(dst.chunks_exact_mut(n)) {
+                for (qx, (px, cv)) in (qx0..).zip(src.chunks_exact(n).zip(dst.chunks_exact_mut(n))) {
+                    // Some bristle lanes hold their colour longer, dragging it out in streaks.
+                    let keep = match lane_dir {
+                        Some((dx, dy)) => {
+                            let u = (qx as i32 - r) as f32 * -dy + (qy as i32 - r) as f32 * dx;
+                            keep + (1.0 - keep) * bristles * 0.7 * soft_noise(u / lane_w + 43.0)
+                        }
+                        None => keep,
+                    };
                     let pa = alpha.map_or(1.0, |a| px[a]);
                     for c in 0..n {
                         let v = if alpha.is_some_and(|a| a != c) { px[c] * pa } else { px[c] };
@@ -1004,6 +1054,16 @@ mod tests {
 
     /// Bristles split the drag into lanes across the stroke, so the carried colour reaches some rows
     /// and barely touches others; without them the same stroke is even across the tip.
+    #[test]
+    fn cached_canvas_tooth_samples_match_the_original_formula() {
+        for y in [-97, -1, 0, 1, 83, 2047] {
+            for x in [-211, -1, 0, 1, 109, 4095] {
+                let cached = canvas_tooth_with_noise(soft_noise(x as f32 / 2.6), soft_noise(y as f32 / 2.6 + 71.3), x, y);
+                assert_eq!(cached, canvas_tooth(x, y), "({x}, {y})");
+            }
+        }
+    }
+
     #[test]
     fn bristles_make_the_drag_streaky_across_the_stroke() {
         if !crate::SIGNATURE_PAINT {
