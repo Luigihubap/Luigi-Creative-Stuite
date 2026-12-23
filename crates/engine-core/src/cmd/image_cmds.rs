@@ -66,6 +66,17 @@ pub(crate) fn for_each_surface(layers: &mut [Layer], masks: bool, f: &mut dyn Fn
     }
 }
 
+/// Applies `f` to every layer's paint thickness. Kept apart from [`for_each_surface`], which also
+/// drives depth and colour conversions: thickness is geometry, not colour, so it only follows the
+/// canvas's size and position.
+pub(crate) fn for_each_paint_height(layers: &mut [Layer], f: &mut dyn FnMut(&mut Surface)) {
+    for_each_layer(layers, &mut |l| {
+        if let Some(height) = &mut l.paint_height {
+            f(height);
+        }
+    });
+}
+
 /// Drops every fill cache of a layer tree. A fill layer covers the whole canvas, but its cache
 /// (the pixels a PSD stored) only the old one: after the canvas grows the fill must re-render
 /// from its model, or the added area stays transparent (#7362).
@@ -381,6 +392,20 @@ fn resample_doc_with_styles(doc: &mut Document, cmd: &str, nw: u32, nh: u32, fil
         *surf = resize_surface_in_canvas(surf, sx, sy, if is_mask { Resample::Bilinear } else { filter }, canvas);
     });
     let k = ((sx + sy) / 2.0) as f32;
+    // Bicubic keeps the ridges crisp; Preserve Details' sharpening would exaggerate them.
+    let height_filter = if matches!(filter, Resample::Nearest) { Resample::Nearest } else { Resample::Bicubic };
+    let mut has_relief = false;
+    for_each_paint_height(&mut doc.layers, &mut |height| {
+        has_relief |= !height.content_bounds().is_empty();
+        *height = resize_surface_in_canvas(height, sx, sy, height_filter, canvas);
+    });
+    // The light reads the slope between neighbouring pixels, which scaling by `k` divides by `k`.
+    // Scale the relief strength with it (as Scale Styles does for Bevel sizes) so the paint keeps
+    // its depth. The stored heights are not multiplied: they are 16-bit 0..1 and would clip.
+    if scale_styles && has_relief {
+        doc.paint_light.relief *= k;
+        doc.paint_light = doc.paint_light.clamped();
+    }
     for_each_layer(&mut doc.layers, &mut |l| {
         if scale_styles {
             scale_effects(&mut l.effects, k);
@@ -448,6 +473,7 @@ fn check_hidden_resample_budget(cmd: &str, doc: &mut Document, sx: f64, sy: f64,
     };
     // The surfaces `resample_doc` scales, smart object caches included.
     for_each_surface(&mut doc.layers, true, &mut |surf, is_mask| visit(surf, if is_mask { Resample::Bilinear } else { filter }));
+    for_each_paint_height(&mut doc.layers, &mut |height| visit(height, Resample::Bicubic));
     for ch in doc.channels.iter().chain(doc.quick_mask.as_ref()) {
         visit(&ch.surface, Resample::Bilinear);
     }
@@ -518,6 +544,7 @@ pub(crate) fn translate_doc(doc: &mut Document, cmd: &str, dx: i32, dy: i32) -> 
     };
     let mut ok = true;
     for_each_surface(&mut doc.layers, true, &mut |surf, _| ok = ok && fits(surf.content_bounds()));
+    for_each_paint_height(&mut doc.layers, &mut |height| ok = ok && fits(height.content_bounds()));
     ok = ok
         && doc.channels.iter().chain(doc.quick_mask.as_ref()).all(|ch| fits(ch.surface.content_bounds()))
         && doc.selection.as_ref().is_none_or(|sel| fits(sel.content_bounds()));
@@ -525,6 +552,7 @@ pub(crate) fn translate_doc(doc: &mut Document, cmd: &str, dx: i32, dy: i32) -> 
         return Err(bad(cmd, format!("moving the document by ({dx}, {dy}) would push its pixels outside the 32-bit coordinate range")));
     }
     for_each_surface(&mut doc.layers, true, &mut |surf, _| *surf = translate_surface(surf, dx, dy));
+    for_each_paint_height(&mut doc.layers, &mut |height| *height = translate_surface(height, dx, dy));
     for ch in doc.channels.iter_mut().chain(doc.quick_mask.as_mut()) {
         ch.surface = translate_surface(&ch.surface, dx, dy);
     }
@@ -542,6 +570,7 @@ pub(crate) fn translate_doc(doc: &mut Document, cmd: &str, dx: i32, dy: i32) -> 
 /// edge. A video layer's stored frames are its pixels too: the displayed content is only the frame
 /// at the playhead, so the others would bring the cropped pixels back when scrubbing (#4956).
 fn delete_cropped_pixels(layers: &mut [Layer], r: Rect) {
+    for_each_paint_height(layers, &mut |height| *height = crop_surface(height, r));
     for_each_layer(layers, &mut |l| {
         if let Some(fc) = &mut l.fill_cache {
             fc.surface = crop_surface(&fc.surface, r);
@@ -1468,6 +1497,9 @@ mod duplicate_selection_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod paint_height_tests;
 
 #[cfg(test)]
 mod canvas_size_relative_percent_tests;

@@ -214,6 +214,9 @@ fn warp_layers(layers: &mut [Layer], h: &Homography, interp: Interp, clip: Rect,
         if let Some(m) = l.mask.as_mut() {
             m.surface = warp_gray(&m.surface, h, interp, clip)?;
         }
+        if let Some(height) = l.paint_height.as_mut() {
+            *height = warp_gray(height, h, interp, clip)?;
+        }
         l.fill_cache = None;
     }
     Ok(())

@@ -168,6 +168,13 @@ pub(crate) fn rotate_arbitrary_with(s: &mut Session, p: &Value, image_rotation: 
         let background_id = doc.background().map(|l| l.id);
         // Type in a font that isn't installed turns its own pixels, as it can't re-render (#8860).
         crate::canvas_geom::map_missing_font_type(&mut doc.layers, &mut |c| labsgraphics_algo::transform::warp_surface(c, c.content_bounds(), &h, interp))?;
+        let mut heights = Ok(());
+        crate::image_cmds::for_each_paint_height(&mut doc.layers, &mut |height| {
+            if heights.is_ok() {
+                heights = crate::transform_cmds::warp_gray(height, &h, interp).map(|turned| *height = turned);
+            }
+        });
+        heights?;
         for l in doc.layers.iter_mut() {
             let background = Some(l.id) == background_id;
             if background && let Some(surf) = l.surface_mut() {

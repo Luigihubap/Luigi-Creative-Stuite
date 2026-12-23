@@ -161,14 +161,9 @@ impl Core {
     /// Put the thickness recorded so far into the working document's layer, so the live preview and
     /// the committed step carry it. No-op unless an Acrylic stroke records thickness.
     fn commit_heights(&mut self) {
-        let (Some(hs), Some(id)) = (&self.heights, self.layer) else { return };
-        if hs.is_empty() {
-            return;
-        }
-        let selection = self.selection.clone();
-        let hs = hs.clone();
+        let (Some(hs), Some(id)) = (&mut self.heights, self.layer) else { return };
         if let Some(layer) = Arc::make_mut(&mut self.doc).layer_mut(id).filter(|l| matches!(l.content, labsgraphics_doc::LayerContent::Raster(_))) {
-            layer.paint_height = Some(hs.commit(1.0, selection.as_ref()));
+            hs.flush(&mut layer.paint_height, self.selection.as_ref());
         }
     }
 }
@@ -361,6 +356,7 @@ impl LiveMixer {
                 }
                 self.core.last = Some(point);
             }
+            self.core.commit_heights();
             let mut finished = self.core.clone();
             let (mut dabs, mut dual) = (Vec::new(), Vec::new());
             finished.generator.finish(&mut dabs, &mut dual);

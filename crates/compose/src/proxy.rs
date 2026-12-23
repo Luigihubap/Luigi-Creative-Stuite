@@ -68,6 +68,10 @@ fn shrink_layer(l: &mut Layer, k: u32) {
     if let Some(fc) = &mut l.fill_cache {
         fc.surface = downsample(&fc.surface, k);
     }
+    // Paint thickness must stay aligned with the colour it lights.
+    if let Some(height) = &mut l.paint_height {
+        *height = downsample(height, k);
+    }
     match &mut l.content {
         LayerContent::Raster(s) => *s = downsample(s, k),
         LayerContent::Group(g) => {
@@ -122,6 +126,8 @@ pub fn proxy_document(doc: &Document, k: u32) -> Document {
     for l in &mut p.layers {
         shrink_layer(l, k);
     }
+    // A proxy pixel spans `k` document pixels, so its height steps are about `k` times larger.
+    p.paint_light.relief /= k as f32;
     // Spot channels are printed under Multichannel composites.
     for c in &mut p.channels {
         c.surface = downsample(&c.surface, k);
@@ -143,7 +149,14 @@ pub fn proxy_faithful(doc: &Document) -> bool {
         return false;
     }
     // Hidden layers (and what they hold) are not composited, so they don't count.
-    crate::visible_layers(&doc.layers).iter().all(|l| !crate::effects::has_effects(l) && l.vector_mask.as_ref().is_none_or(|v| !v.enabled || v.path.is_empty()))
+    // Paint relief is lit from the slope between neighbouring document pixels: it must be lit at
+    // full size and then averaged, or its shading changes with the zoom.
+    let lit = doc.paint_light.clamped().relief > 0.0;
+    crate::visible_layers(&doc.layers).iter().all(|l| {
+        !(lit && l.paint_height.as_ref().is_some_and(|h| !h.content_bounds().is_empty()))
+            && !crate::effects::has_effects(l)
+            && l.vector_mask.as_ref().is_none_or(|v| !v.enabled || v.path.is_empty())
+    })
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@ mod brightness_contrast_extreme_brightness;
 mod buffer_reuse;
 mod interrupt_surface;
 mod paint_relief;
+mod paint_relief_zoom;
 mod scratch_retry;
 mod shape_split_cache;
 mod shape_split_source_budget;

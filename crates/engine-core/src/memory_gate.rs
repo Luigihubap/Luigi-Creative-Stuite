@@ -212,6 +212,9 @@ pub(crate) fn image_size_need(doc: &Document, nw: u32, nh: u32) -> u64 {
         if let Some(m) = &layer.mask {
             need = need.saturating_add(resized(m.surface.tile_count()));
         }
+        if let Some(h) = &layer.paint_height {
+            need = need.saturating_add(resized(h.tile_count()));
+        }
         if let LayerContent::Smart(so) = &layer.content {
             let embedded = match &so.source {
                 SmartSource::Embedded { bytes, .. } => Some(bytes.as_slice()),

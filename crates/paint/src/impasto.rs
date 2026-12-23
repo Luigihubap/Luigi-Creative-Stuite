@@ -411,7 +411,15 @@ pub struct HeightStroke {
     /// Paint Thickness 0..1.
     pub thickness: f32,
     base: Option<Surface>,
-    tiles: std::collections::HashMap<(i32, i32), Vec<f32>>,
+    tiles: std::collections::HashMap<(i32, i32), HeightTile>,
+}
+
+/// One working tile. The values are shared between clones of a stroke (a live preview clones it
+/// on every input batch), and `changed` marks what [`HeightStroke::flush`] has yet to write.
+#[derive(Debug, Clone)]
+struct HeightTile {
+    data: std::sync::Arc<Vec<f32>>,
+    changed: bool,
 }
 
 impl HeightStroke {
@@ -442,7 +450,7 @@ impl HeightStroke {
                 b.read_region_into(Self::tile_rect(key.0, key.1), &mut data);
             }
             data.resize((HEIGHT_TILE * HEIGHT_TILE) as usize, 0.0);
-            self.tiles.insert(key, data);
+            self.tiles.insert(key, HeightTile { data: std::sync::Arc::new(data), changed: true });
         }
         (key, at)
     }
@@ -450,13 +458,16 @@ impl HeightStroke {
     /// Thickness at a pixel (0..1).
     pub fn get(&mut self, x: i32, y: i32) -> f32 {
         let (k, i) = self.tile(x, y);
-        self.tiles.get(&k).and_then(|t| t.get(i)).copied().unwrap_or(0.0)
+        self.tiles.get(&k).and_then(|t| t.data.get(i)).copied().unwrap_or(0.0)
     }
 
     pub fn set(&mut self, x: i32, y: i32, v: f32) {
         let (k, i) = self.tile(x, y);
-        if let Some(c) = self.tiles.get_mut(&k).and_then(|t| t.get_mut(i)) {
-            *c = v.clamp(0.0, 1.0);
+        if let Some(t) = self.tiles.get_mut(&k) {
+            if let Some(c) = std::sync::Arc::make_mut(&mut t.data).get_mut(i) {
+                *c = v.clamp(0.0, 1.0);
+                t.changed = true;
+            }
         }
     }
 
@@ -465,15 +476,36 @@ impl HeightStroke {
     /// opacity stroke leaves half the relief and a selection masks it.
     pub fn commit(self, opacity: f32, selection: Option<&Surface>) -> Surface {
         let mut out = self.base.clone().unwrap_or_else(|| Surface::new(height_format()));
+        self.mix_into(&mut out, opacity, selection, false);
+        out
+    }
+
+    /// Live preview: brings `out` (the thickness before the stroke, or what earlier flushes left)
+    /// up to date by writing only the tiles changed since the last call, so the cost of an update
+    /// doesn't grow with the length of the stroke.
+    pub fn flush(&mut self, out: &mut Option<Surface>, selection: Option<&Surface>) {
+        if !self.tiles.values().any(|t| t.changed) {
+            return;
+        }
+        let out = out.get_or_insert_with(|| self.base.clone().unwrap_or_else(|| Surface::new(height_format())));
+        self.mix_into(out, 1.0, selection, true);
+        self.tiles.values_mut().for_each(|t| t.changed = false);
+    }
+
+    fn mix_into(&self, out: &mut Surface, opacity: f32, selection: Option<&Surface>, changed_only: bool) {
         let opacity = opacity.clamp(0.0, 1.0);
         let mut sel_row = vec![1.0f32; HEIGHT_TILE as usize];
         let mut before = Vec::new();
         for (&(tx, ty), tile) in &self.tiles {
+            if changed_only && !tile.changed {
+                continue;
+            }
+            let tile = &tile.data;
             let r = Self::tile_rect(tx, ty);
             before.clear();
             out.read_region_into(r, &mut before);
             before.resize(tile.len(), 0.0);
-            let mut data = tile.clone();
+            let mut data = tile.to_vec();
             for row in 0..HEIGHT_TILE {
                 if let Some(s) = selection {
                     s.sample_row_strided(r.y0 + row, r.x0, 1, 0, &mut sel_row);
@@ -486,7 +518,6 @@ impl HeightStroke {
             }
             out.write_region(r, &data);
         }
-        out
     }
 }
 
@@ -816,5 +847,32 @@ mod tests {
         let mut clear = vec![[0.5, 0.5, 0.5, 0.0]; w];
         light_region(&mut clear, w, &ramp, &Lighting::default());
         assert!(clear.iter().all(|p| *p == [0.5, 0.5, 0.5, 0.0]));
+    }
+}
+
+#[cfg(test)]
+mod flush_tests {
+    use super::*;
+
+    fn all(s: &Surface) -> Vec<f32> {
+        let mut v = Vec::new();
+        s.read_region_into(Rect::new(0, 0, 640, 128), &mut v);
+        v
+    }
+
+    #[test]
+    fn incremental_flushes_match_a_full_commit_and_drop_the_speculative_tail() {
+        let mut core = HeightStroke::new(0.8);
+        let mut preview = None;
+        for step in 0..8 {
+            core.set(step * 70, 10, 0.5);
+            core.flush(&mut preview, None);
+            // The tail is painted on a clone and must not reach the next accepted state.
+            let (mut tail, mut shown) = (core.clone(), preview.clone());
+            tail.set(step * 70 + 3, 90, 0.9);
+            tail.flush(&mut shown, None);
+            assert_eq!(all(shown.as_ref().unwrap()), all(&tail.clone().commit(1.0, None)));
+            assert_eq!(all(preview.as_ref().unwrap()), all(&core.clone().commit(1.0, None)));
+        }
     }
 }

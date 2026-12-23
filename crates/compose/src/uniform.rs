@@ -19,6 +19,8 @@ use labsgraphics_raster::Surface;
 /// their values at that pixel.
 pub(crate) struct UniformAreas<'a> {
     surfaces: Vec<&'a Surface>,
+    /// Paint thickness: where any is stored, lighting makes one-colour paint vary by pixel.
+    heights: Vec<&'a Surface>,
     /// One value per tile (by address), or `None` when its pixels differ: each tile is scanned once.
     tile_values: Mutex<HashMap<usize, Option<Box<[u8]>>>>,
     /// The composite colour of each combination of surface values met so far.
@@ -32,6 +34,8 @@ impl<'a> UniformAreas<'a> {
             return None;
         }
         let mut surfaces = Vec::new();
+        let mut heights = Vec::new();
+        let lit = doc.paint_light.clamped().relief > 0.0;
         // Hidden layers are not composited: one with an effect must not rule the shortcut out.
         for l in crate::visible_layers(&doc.layers) {
             let effects = l.effects.enabled && !l.effects.items.is_empty();
@@ -44,6 +48,9 @@ impl<'a> UniformAreas<'a> {
                 }
                 surfaces.push(&m.surface);
             }
+            if lit && matches!(l.content, LayerContent::Raster(_)) {
+                heights.extend(l.paint_height.as_ref());
+            }
             match &l.content {
                 LayerContent::Raster(s) => surfaces.push(s),
                 LayerContent::Group(g) if g.artboard.is_none() => {}
@@ -51,13 +58,14 @@ impl<'a> UniformAreas<'a> {
                 _ => return None,
             }
         }
-        Some(Self { surfaces, tile_values: Mutex::default(), colors: Mutex::default() })
+        Some(Self { surfaces, heights, tile_values: Mutex::default(), colors: Mutex::default() })
     }
 
     /// The colour every pixel of `r` composites to, when every surface holds one value over it;
     /// `composite` renders one pixel the first time a combination of values is met.
     pub(crate) fn color(&self, r: Rect, composite: impl FnOnce(Rect) -> Option<[f32; 4]>) -> Option<[f32; 4]> {
-        if r.is_empty() {
+        // The slope at an edge pixel reads its neighbour, hence the 1 px margin.
+        if r.is_empty() || self.heights.iter().any(|h| h.has_tiles_in(r.inflate(1))) {
             return None;
         }
         let mut key = Vec::new();

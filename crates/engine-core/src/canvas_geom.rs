@@ -427,6 +427,9 @@ fn remap_pixels(doc: &mut Document, map: &dyn Fn(i32, i32) -> (i32, i32)) {
             if let Some(m) = &mut l.mask {
                 re(&mut m.surface);
             }
+            if let Some(height) = &mut l.paint_height {
+                re(height);
+            }
             if let Some(fc) = &mut l.fill_cache {
                 re(&mut fc.surface);
             }
