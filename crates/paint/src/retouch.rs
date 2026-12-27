@@ -308,7 +308,10 @@ pub fn apply_dab_stroke(
     halo: i32,
     mut effect: impl FnMut(&mut Region, &Footprint),
 ) -> Result<Rect, StrokeTooLarge> {
-    let ds = dabs(stroke);
+    // Tools that carry pixels from dab to dab need one dab per step, never split bristles.
+    let mut whole = stroke.clone();
+    whole.brush.mouse_bristles = 0.0;
+    let ds = dabs(&whole);
     if ds.is_empty() {
         return Ok(Rect::EMPTY);
     }

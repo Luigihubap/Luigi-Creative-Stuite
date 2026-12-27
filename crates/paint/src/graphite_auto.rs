@@ -477,6 +477,7 @@ pub fn sketch_brush(s: &AutoGraphiteSettings, scale: f32, seed: u64) -> BrushSet
         pressure_size: true,
         pressure_opacity: true,
         mouse_pressure: 0.0,
+        mouse_bristles: 0.0,
         seed,
         smoothing: crate::brush::Smoothing { amount: 0.0, ..Default::default() },
         ..Default::default()

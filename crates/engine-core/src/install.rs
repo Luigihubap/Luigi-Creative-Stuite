@@ -39,6 +39,8 @@ const TABLES: &[Table] = &[
     ("gradient_fill_cmds", crate::gradient_fill_cmds::specs),
     ("solid_fill_cmds", crate::solid_fill_cmds::specs),
     ("pattern_fill_cmds", crate::pattern_fill_cmds::specs),
+    ("painted_bg_cmds", crate::painted_bg_cmds::specs),
+    ("painterly_cmds", crate::painterly_cmds::specs),
     ("type_cmds", crate::type_cmds::specs),
     ("transform_cmds", crate::transform_cmds::specs),
     ("float_cmds", crate::float_cmds::specs),

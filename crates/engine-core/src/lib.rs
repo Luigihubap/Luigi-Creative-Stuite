@@ -128,6 +128,8 @@ pub use cmd::migrate_cmds;
 pub use cmd::mode_cmds;
 pub use cmd::multichannel_cmds;
 pub use cmd::pattern_cmds;
+pub use cmd::painterly_cmds;
+pub use cmd::painted_bg_cmds;
 pub use cmd::pattern_fill_cmds;
 pub use cmd::perspective_crop_cmds;
 pub use cmd::photo_cmds;

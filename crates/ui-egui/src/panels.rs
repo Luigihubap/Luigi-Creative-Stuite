@@ -17,6 +17,8 @@ pub mod actions;
 pub(crate) mod canvas_props;
 pub(crate) mod color_wheel;
 pub(crate) mod mixing_plate;
+pub(crate) mod background_studio;
+pub(crate) mod painterly;
 pub(crate) mod studio_tools;
 pub mod adjust_ui;
 pub mod apply_color;

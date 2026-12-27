@@ -23,6 +23,8 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     if tab == 0 {
         if paint::SIGNATURE_PAINT {
             quick_paint(app, ui);
+            super::background_studio::section(app, ui);
+            super::painterly::section(app, ui);
         }
         // Each button picks the real tool (the same choice as the tool strip); the active tool shows selected.
         const TOOLS: [(&str, &str, crate::state::Tool); 11] = [

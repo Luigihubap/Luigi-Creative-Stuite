@@ -635,6 +635,9 @@ pub struct BrushSettings {
     /// like a hand-held one. Only brushes that use pressure (size, opacity or flow) show it. A pen's
     /// own pressure is never changed. 0 = off.
     pub mouse_pressure: f32,
+    /// Mouse strokes only: splits a bristle tip into uneven clumps that run out of paint (0 = off).
+    /// Strokes that carry pen pressure ignore it.
+    pub mouse_bristles: f32,
     /// Keep the current texture (pattern + scale) when switching to another textured preset.
     pub protect_texture: bool,
     /// Sections whose settings stay when another preset is picked (tool state, like Photoshop's locks).
@@ -684,6 +687,7 @@ impl Default for BrushSettings {
             build_up_rate: 10.0,
             smoothing: Smoothing::default(),
             mouse_pressure: 0.0,
+            mouse_bristles: 0.0,
             protect_texture: false,
             locks: SectionLocks::default(),
             mixer: MixerSettings::default(),

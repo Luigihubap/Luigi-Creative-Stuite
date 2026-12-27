@@ -336,7 +336,11 @@ impl DabTool {
             "paint.smudge" => {
                 let finger = flag(p, "fingerPainting", false).then_some(s.tools.foreground);
                 let strength = num(p, "strength", 50.0).clamp(1.0, 100.0) / 100.0;
-                let bristles = num(p, "bristles", 0.0).clamp(0.0, 100.0) / 100.0;
+                let mut bristles = num(p, "bristles", 0.0).clamp(0.0, 100.0) / 100.0;
+                // A mouse Skin Blend keeps a little more brush grain; pen strokes are left as set.
+                if stroke.brush.mouse_bristles > 0.0 && stroke.points.iter().all(|q| !q.pressure_present) {
+                    bristles = bristles.max(0.35);
+                }
                 // Owner edition: the Impasto Mix mode (`impasto`: knife|bristle|dryBristle|softBlend). The seed
                 // comes from the stroke's first point, so a live preview and its commit paint the same marks.
                 let impasto = if labsgraphics_paint::SIGNATURE_PAINT {
@@ -773,7 +777,7 @@ impl LiveDab {
         // Generate the same dabs as `apply_dab_stroke` (zoom 1), without a StrokeRenderer:
         // its accumulated coverage isn't used here, and each effect rasterizes its own footprint.
         let ctx = labsgraphics_paint::BrushContext::new(&stroke.brush);
-        let generator = labsgraphics_paint::dynamics::DabGenerator::new(&stroke.brush, 1.0);
+        let generator = labsgraphics_paint::dynamics::DabGenerator::new(&labsgraphics_paint::BrushSettings { mouse_bristles: 0.0, ..stroke.brush.clone() }, 1.0);
         let mut live = Self {
             doc: std::sync::Arc::new(doc),
             cmd: cmd.into(),

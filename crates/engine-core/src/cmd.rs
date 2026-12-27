@@ -96,6 +96,8 @@ mod new_document_history_name_tests;
 mod ops;
 mod params;
 pub mod pattern_cmds;
+pub mod painterly_cmds;
+pub mod painted_bg_cmds;
 pub mod pattern_fill_cmds;
 pub mod perspective_crop_cmds;
 #[cfg(test)]

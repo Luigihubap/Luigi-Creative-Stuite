@@ -464,7 +464,7 @@ fn oil_impasto(base: &BrushSettings) -> Vec<BrushPreset> {
                 color_dynamics: oil_color(0.12),
                 texture: canvas(5, 0.28),
                 mouse_pressure: 0.6,
-                ..base.clone()
+                mouse_bristles: 1.0, ..base.clone()
             },
         ),
         g(
@@ -478,7 +478,7 @@ fn oil_impasto(base: &BrushSettings) -> Vec<BrushPreset> {
                 color_dynamics: oil_color(0.08),
                 texture: canvas(6, 0.18),
                 mouse_pressure: 0.6,
-                ..base.clone()
+                mouse_bristles: 0.6, ..base.clone()
             },
         ),
         g(
@@ -506,7 +506,7 @@ fn oil_impasto(base: &BrushSettings) -> Vec<BrushPreset> {
                 color_dynamics: oil_color(0.1),
                 texture: canvas(7, 0.5),
                 mouse_pressure: 0.8,
-                ..base.clone()
+                mouse_bristles: 0.35, ..base.clone()
             },
         ),
         g(
@@ -537,7 +537,7 @@ fn oil_impasto(base: &BrushSettings) -> Vec<BrushPreset> {
         ),
         // Smudge brushes: pick one, then the Smudge tool. The Smudge tool uses a round tip, so these set its size and
         // edge; Strength and Bristles in the options bar do the rest.
-        g("Smudge: Skin Blend", BrushSettings { size: 60.0, hardness: 0.7, spacing: 0.08, flow: 1.0, opacity: 1.0, ..base.clone() }),
+        g("Smudge: Skin Blend", BrushSettings { size: 60.0, hardness: 0.7, spacing: 0.08, flow: 1.0, opacity: 1.0, mouse_bristles: 0.5, ..base.clone() }),
         g("Smudge: Hair Flow", BrushSettings { size: 70.0, hardness: 0.8, spacing: 0.07, flow: 1.0, opacity: 1.0, ..base.clone() }),
         g("Smudge: Cloth Drag", BrushSettings { size: 95.0, hardness: 0.8, spacing: 0.08, flow: 1.0, opacity: 1.0, ..base.clone() }),
         g("Smudge: Knife Drag", BrushSettings { size: 80.0, hardness: 1.0, spacing: 0.05, flow: 1.0, opacity: 1.0, ..base.clone() }),

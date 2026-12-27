@@ -864,6 +864,9 @@ pub struct DabGenerator {
     mouse_last: Option<(f64, f64, f64)>,
     mouse_len: f64,
     mouse_p: f32,
+    /// This stroke came without pen pressure, so Mouse Bristles applies.
+    from_mouse: bool,
+    clumps: Clumps,
 }
 
 impl DabGenerator {
@@ -921,6 +924,8 @@ impl DabGenerator {
             mouse_last: None,
             mouse_len: 0.0,
             mouse_p: 1.0,
+            from_mouse: false,
+            clumps: Clumps::default(),
         }
     }
 
@@ -943,7 +948,9 @@ impl DabGenerator {
     pub fn push(&mut self, pts: &[StrokePoint], dabs: &mut Vec<Dab>, dual: &mut Vec<Dab>) {
         let mut sm = std::mem::take(&mut self.scratch);
         sm.clear();
+        let start = dabs.len();
         for p in pts {
+            self.from_mouse |= !p.pressure_present;
             // Resolve each endpoint before smoothing interpolates mouse and pen pressures.
             // Keep overrides and the unmeasured tilt/rotation behavior after smoothing as before.
             let mut p = *p;
@@ -959,11 +966,13 @@ impl DabGenerator {
             self.smoother.push(p, &mut sm);
         }
         self.walk(&sm, dabs, dual);
+        self.split_bristles(dabs, start);
         self.scratch = sm;
     }
 
     /// End of stroke.
     pub fn finish(&mut self, dabs: &mut Vec<Dab>, dual: &mut Vec<Dab>) {
+        let start = dabs.len();
         let mut sm = Vec::new();
         self.smoother.finish(&mut sm);
         self.walk(&sm, dabs, dual);
@@ -971,6 +980,119 @@ impl DabGenerator {
         if let (Some(w), Some(db)) = (self.dual_walker.as_mut(), self.dual.as_mut()) {
             w.finish(&mut |s| db.build(&s, dual));
         }
+        self.split_bristles(dabs, start);
+    }
+
+    fn split_bristles(&mut self, dabs: &mut Vec<Dab>, start: usize) {
+        let brush = &*self.step_brush;
+        let amount = brush.mouse_bristles.clamp(0.0, 1.0);
+        if !(crate::SIGNATURE_PAINT && self.from_mouse && amount > 0.0) {
+            return;
+        }
+        let fresh = dabs.split_off(start);
+        self.clumps.split(&fresh, amount, brush.seed, dabs);
+    }
+}
+
+/// Mouse Bristles: each dab becomes uneven clumps across the stroke. Each clump has its own width and
+/// strength and runs dry at its own distance, so a long stroke frays and breaks like a loaded brush.
+#[derive(Clone, Debug, Default)]
+struct Clumps {
+    last: Option<(f64, f64)>,
+    dir: (f64, f64),
+    travel: f64,
+    salt: Option<u64>,
+}
+
+const CLUMPS: u64 = 11;
+
+fn unit(a: u64, b: u64) -> f32 {
+    let mut h = a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b.wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    h ^= h >> 31;
+    h = h.wrapping_mul(0xD6E8_FEB8_6659_FD93);
+    (h >> 40) as f32 / 16_777_216.0
+}
+
+fn wave(x: f32, key: u64) -> f32 {
+    let i = x.floor();
+    let (a, b) = (unit(key, i as u64), unit(key, i as u64 + 1));
+    a + (b - a) * (x - i)
+}
+
+impl Clumps {
+    fn split(&mut self, fresh: &[Dab], amount: f32, seed: u64, out: &mut Vec<Dab>) {
+        for dab in fresh {
+            let (x, y) = (dab.center.x, dab.center.y);
+            // Where the stroke starts decides its hairs, so no two strokes match.
+            let salt = *self.salt.get_or_insert(seed ^ x.to_bits() ^ y.to_bits().rotate_left(17));
+            if let Some((lx, ly)) = self.last {
+                let d = (x - lx).hypot(y - ly);
+                if d > 0.01 {
+                    self.dir = ((x - lx) / d, (y - ly) / d);
+                    self.travel += d;
+                }
+            }
+            self.last = Some((x, y));
+            let (dx, dy) = if self.dir == (0.0, 0.0) { (1.0, 0.0) } else { self.dir };
+            let r = dab.radius;
+            let travel = self.travel as f32;
+            for k in 0..CLUMPS {
+                let h = |n: u64| unit(salt ^ n, k);
+                let lane = ((k as f32 + 0.5) / CLUMPS as f32 - 0.5) * 1.7 + (h(1) - 0.5) * 0.22;
+                let off = f64::from(lane * r);
+                let dry_from = r * (14.0 + 34.0 * h(2));
+                let dry = ((travel - dry_from) / (r * 30.0)).clamp(0.0, 1.0) * amount;
+                // A drying clump skips over the canvas in patches.
+                let broken = if wave(travel / (r * 0.7).max(1.0), salt ^ k) < dry { 0.4 } else { 1.0 };
+                let load = (1.0 - amount * 0.4 * h(3)) * (1.0 - 0.6 * dry) * broken;
+                let mut clump = *dab;
+                clump.center.x = x - dy * off;
+                clump.center.y = y + dx * off;
+                clump.radius = (r * (0.26 + 0.22 * h(4))).max(0.5);
+                clump.alpha *= load;
+                clump.opacity *= load;
+                out.push(clump);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod mouse_bristle_tests {
+    use super::*;
+
+    fn dabs(bristles: f32, pen: bool) -> Vec<Dab> {
+        let brush = BrushSettings { size: 40.0, mouse_bristles: bristles, ..Default::default() };
+        let mut builder = DabGenerator::new(&brush, 1.0);
+        let points: Vec<StrokePoint> = (0..120)
+            .map(|i| {
+                let mut p = StrokePoint::new(f64::from(i) * 20.0, 50.0, 0.8);
+                p.pressure_present = pen;
+                p
+            })
+            .collect();
+        let (mut out, mut dual) = (Vec::new(), Vec::new());
+        builder.push(&points, &mut out, &mut dual);
+        builder.finish(&mut out, &mut dual);
+        out
+    }
+
+    fn shape(d: &[Dab]) -> Vec<(f64, f64, f32, f32)> {
+        d.iter().map(|d| (d.center.x, d.center.y, d.radius, d.alpha)).collect()
+    }
+
+    #[test]
+    fn a_pen_stroke_is_untouched() {
+        assert_eq!(shape(&dabs(1.0, true)), shape(&dabs(0.0, true)));
+    }
+
+    #[test]
+    fn a_mouse_stroke_splits_and_runs_dry() {
+        let (plain, split) = (dabs(0.0, false), dabs(1.0, false));
+        assert_eq!(split.len(), plain.len() * CLUMPS as usize);
+        let mean = |d: &[Dab]| d.iter().map(|d| d.alpha).sum::<f32>() / d.len() as f32;
+        let tenth = split.len() / 10;
+        assert!(mean(&split[split.len() - tenth..]) < mean(&split[..tenth]));
     }
 }
 
