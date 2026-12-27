@@ -2041,6 +2041,10 @@ pub(crate) fn run(
         // A Space-held Hand opens the Hand's menu over the current tool. A momentary Zoom opens no menu of its own, but
         // with ⌘ held the right-click is still the one that lists the layers under the pointer (#307).
         let tool = match request.momentary {
+            // Luigi Art's right-button pan borrows the Hand: a right click without a drag keeps the tool's own menu.
+            Some(MomentaryTool::Hand) if crate::canvas::document_display::art_workspace(app) && !crate::hold_keys::reposition_held(app) => {
+                Some(app.ui.tool)
+            }
             Some(MomentaryTool::Hand) => Some(Tool::Hand),
             Some(_) => crate::layer_pick_ui::is_gesture(Tool::Zoom, request.mods).then_some(app.ui.tool),
             None => Some(app.ui.tool),
