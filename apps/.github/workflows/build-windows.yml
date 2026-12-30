@@ -1,0 +1,60 @@
+name: Build Labs Graphics (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      edition:
+        description: "owner = with the signature painting (for you), public = stock painting (to share)"
+        type: choice
+        options:
+          - owner
+          - public
+        default: owner
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      PHOTOCRAFT_BUILD_CHANNEL: stable
+      PHOTOCRAFT_REQUIRE_WINRES: "1"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: "-C target-feature=+crt-static"
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Public edition (stock painting and smudge)
+        if: ${{ inputs.edition == 'public' }}
+        shell: bash
+        run: |
+          sed -i 's/pub const SIGNATURE_PAINT: bool = true;/pub const SIGNATURE_PAINT: bool = false;/' crates/paint/src/lib.rs
+          grep -n "SIGNATURE_PAINT: bool" crates/paint/src/lib.rs
+
+      - name: Remember downloads between runs
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build the app
+        run: cargo build --release -p labsgraphics -p labsgraphics-cli --target x86_64-pc-windows-msvc
+
+      - name: Install the installer tool (WiX)
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+          wix extension add -g WixToolset.Util.wixext/5.0.2
+
+      - name: Make the installer (MSI) and the portable zip
+        shell: pwsh
+        run: pwsh packaging/windows/package.ps1 -Arch x64 -SkipBuild
+
+      - name: Save the installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: LabsGraphics-${{ inputs.edition }}-Installer
+          path: dist/release/*.msi
+
+      - name: Save the portable version
+        uses: actions/upload-artifact@v4
+        with:
+          name: LabsGraphics-${{ inputs.edition }}-Portable
+          path: dist/release/*-portable.zip

@@ -1,0 +1,9 @@
+Labs Graphics portable mode
+
+While this file sits next to labsgraphics.exe, Labs Graphics keeps its preferences, brush presets,
+crash-recovery autosaves and startup state in the LabsGraphicsData folder beside it, and writes
+nothing to %APPDATA% or %LOCALAPPDATA%. Copy the whole folder to move Labs Graphics with its settings.
+
+Delete this file to use the normal per-user folders instead: %APPDATA%\LabsGraphics for settings
+and %LOCALAPPDATA%\LabsGraphics\Recovery for crash-recovery autosaves. If LabsGraphicsData can't be
+written (for example on a read-only drive), Labs Graphics says so and uses those folders instead.
