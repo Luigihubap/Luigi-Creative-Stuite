@@ -1966,3 +1966,13 @@ fn automatic_sketch_stays_inside_the_selection() {
     let sk = surface(&s);
     assert!((0..160).all(|y| (82..160).all(|x| sk.rgba(x, y)[3] < 0.01)), "nothing outside the selection");
 }
+
+#[test]
+fn knife_portrait_paints_a_new_layer_and_checks_its_numbers() {
+    let mut s = Session::new();
+    s.execute("file.new", json!({"width": 64, "height": 64})).unwrap();
+    let before = s.active().unwrap().doc.layers.len();
+    s.execute("paint.knifePortrait", json!({"seed": 2})).unwrap();
+    assert_eq!(s.active().unwrap().doc.layers.len(), before + 1);
+    assert!(s.execute("paint.knifePortrait", json!({"colour": 3})).is_err());
+}

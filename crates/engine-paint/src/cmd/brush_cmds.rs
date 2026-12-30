@@ -850,6 +850,7 @@ pub mod mixer_live;
 mod acrylic_auto;
 mod graphite_auto;
 mod art_finish;
+mod knife_portrait;
 fn mixer_brush(s: &mut Session, p: &Value) -> Result<Value> {
     mixer_live::run(s, p)
 }
@@ -1521,6 +1522,14 @@ pub fn specs() -> Vec<CommandSpec> {
             r##"{"strength":0..1=1,"detail":0..1=0.6,"smoothness":0..1=0.65,"vibrance":0..1=0.65,"warmth":0..1=0.5,"shine":0..1=0.6,"grain":0..1=0} → {"layer":id,"damage":[x,y,w,h]} (a painterly finish of the visible picture on a NEW layer above everything, inside the selection if any, as one history step)"##,
             has_paintable,
             art_finish::run,
+            true
+        ),
+        spec!(
+            "paint.knifePortrait",
+            "Auto Knife Portrait",
+            r##"{"size":0..1=0.7,"colour":0..1=0.85,"thickness":0..1=0.65,"likeness":0..1=0.65,"background":0..1=1,"seed":u32=7} → {"layer":id,"damage":[x,y,w,h]} (repaints the visible picture in thick palette-knife strokes on a NEW layer above everything, as one history step; a selection marks the person, otherwise a plain backdrop is found automatically)"##,
+            has_paintable,
+            knife_portrait::run,
             true
         ),
         spec!(

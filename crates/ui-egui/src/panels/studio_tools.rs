@@ -23,6 +23,7 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     if tab == 0 {
         if paint::SIGNATURE_PAINT {
+            super::knife_portrait::button(app, ui);
             quick_paint(app, ui);
             super::background_studio::section(app, ui);
             super::painterly::section(app, ui);
@@ -304,7 +305,7 @@ fn shelf_button(ui: &mut egui::Ui, q: &QuickBrush, index: usize, width: f32, on:
 }
 
 /// Longest side of the Oil Skin Finish preview, in pixels.
-const PREVIEW_SIDE: usize = 960;
+const PREVIEW_SIDE: usize = 720;
 
 /// The open Oil Skin Finish window.
 #[derive(Clone)]
@@ -329,20 +330,23 @@ fn preview_source(app: &LabsGraphicsApp) -> Option<(Vec<[f32; 4]>, [usize; 2])> 
         bounds = bounds.intersect(&sel.content_bounds());
     }
     let (w, h) = (bounds.width() as usize, bounds.height() as usize);
-    if bounds.is_empty() || w.saturating_mul(h) > 25_000_000 {
+    if bounds.is_empty() || w.saturating_mul(h) > 150_000_000 {
         return None;
     }
-    let full = labsgraphics_compose::render(doc, bounds);
     let scale = (PREVIEW_SIDE as f32 / w.max(h) as f32).min(1.0);
     let [sw, sh] = [w, h].map(|v| ((v as f32 * scale) as usize).max(1));
     let mut small = Vec::with_capacity(sw * sh);
     for y in 0..sh {
+        // Only the source rows this preview row needs, so a large canvas is never held whole.
+        let top = y * h / sh;
+        let bottom = ((y + 1) * h / sh).max(top + 1);
+        let band = labsgraphics_compose::render(doc, labsgraphics_doc::Rect::new(bounds.x0, bounds.y0 + top as i32, bounds.x1, bounds.y0 + bottom as i32));
         for x in 0..sw {
             // Average the block of source pixels, weighted by alpha.
             let (mut sum, mut n) = ([0.0f32; 4], 0.0f32);
             for yy in y * h / sh..((y + 1) * h / sh).max(y * h / sh + 1) {
                 for xx in x * w / sw..((x + 1) * w / sw).max(x * w / sw + 1) {
-                    let p = full.px.get(yy * w + xx).copied().unwrap_or_default();
+                    let p = band.px.get((yy - top) * w + xx).copied().unwrap_or_default();
                     sum = [sum[0] + p[0] * p[3], sum[1] + p[1] * p[3], sum[2] + p[2] * p[3], sum[3] + p[3]];
                     n += 1.0;
                 }
@@ -356,7 +360,7 @@ fn preview_source(app: &LabsGraphicsApp) -> Option<(Vec<[f32; 4]>, [usize; 2])> 
 
 /// The preview picture: the wheel zooms about the pointer and a right (or left) drag pans. The wheel is
 /// used up here, so nothing behind the window moves.
-fn zoom_view(ui: &mut egui::Ui, texture: egui::TextureId, size: egui::Vec2, zoom: &mut f32, center: &mut egui::Vec2) {
+pub(super) fn zoom_view(ui: &mut egui::Ui, texture: egui::TextureId, size: egui::Vec2, zoom: &mut f32, center: &mut egui::Vec2) {
     let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     if let Some(pointer) = resp.hover_pos() {
         let factor = ui.input_mut(|i| {
@@ -392,7 +396,7 @@ fn finish_button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
                 let open = FinishDialog { look: Look::default(), source: source.into(), size, shown: None, before: false, zoom: 1.0, center: egui::Vec2::splat(0.5) };
                 ui.data_mut(|d| d.insert_temp(id, open));
             }
-            None => app.ui.status = "Oil Skin Finish handles up to 25 megapixels; select a smaller area".into(),
+            None => app.ui.status = "Oil Skin Finish handles up to 150 megapixels; select a smaller area".into(),
         }
     }
     ui.add_space(6.0);
@@ -404,7 +408,8 @@ fn finish_button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     let modal = egui::Modal::new(id).show(&ctx, |ui| {
         ui.heading("Oil Skin Finish");
         let stale = open.shown.as_ref().is_none_or(|(look, before, _)| *look != open.look || *before != open.before);
-        if stale {
+        // Repaint once a slider is let go, not on every step of the drag, so the window stays responsive.
+        if stale && (open.shown.is_none() || !ui.input(|i| i.pointer.any_down())) {
             let [w, h] = open.size;
             let done = if open.before { open.source.to_vec() } else { art_finish_with(&open.source, w, h, open.look) };
             let bytes: Vec<u8> = done.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();

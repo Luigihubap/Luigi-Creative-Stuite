@@ -5,6 +5,8 @@
 //! a finished oil portrait. `detail` sets how much fine detail and brushwork it keeps.
 //! Alpha is never changed.
 
+use rayon::prelude::*;
+
 use crate::impasto::hash01;
 
 fn lum(p: [f32; 4]) -> f32 {
@@ -145,6 +147,19 @@ pub fn art_finish(px: &[[f32; 4]], w: usize, h: usize, strength: f32, detail: f3
 
 /// Apply the finish to a `w`×`h` straight-alpha RGBA picture.
 pub fn art_finish_with(px: &[[f32; 4]], w: usize, h: usize, look: Look) -> Vec<[f32; 4]> {
+    art_finish_part(px, w, h, look, w.min(h), (0, 0))
+}
+
+/// How far the finish looks around a pixel, in a picture whose shorter side is `short`. A part of a
+/// large picture needs this much around it to come out the same as it would in the whole.
+pub fn reach(short: usize) -> usize {
+    let blend = ((short as f32 / 110.0 * 1.6) as usize).max(2);
+    2 * blend + (short / 14).max(6) + 8
+}
+
+/// Finish one part of a picture: `short` is the shorter side of the whole picture, `origin` is where
+/// this part starts in it.
+pub fn art_finish_part(px: &[[f32; 4]], w: usize, h: usize, look: Look, short: usize, origin: (usize, usize)) -> Vec<[f32; 4]> {
     let Look { strength, detail, smoothness, vibrance, warmth, shine: gleam, grain } = look;
     let (m, vib, gleam, grain) = (smoothness.clamp(0.0, 1.0), vibrance.clamp(0.0, 1.0) * 2.0, gleam.clamp(0.0, 1.0) * 2.0, grain.clamp(0.0, 1.0));
     let temp = (warmth.clamp(0.0, 1.0) - 0.5) * 0.1;
@@ -152,7 +167,6 @@ pub fn art_finish_with(px: &[[f32; 4]], w: usize, h: usize, look: Look) -> Vec<[
     if k <= 0.0 || w == 0 || h == 0 || px.len() != w * h {
         return px.to_vec();
     }
-    let short = w.min(h);
     let d = detail.clamp(0.0, 1.0);
     let alpha: Vec<f32> = px.iter().map(|p| p[3]).collect();
     let light: Vec<f32> = px.iter().map(|p| lum(*p)).collect();
@@ -171,7 +185,8 @@ pub fn art_finish_with(px: &[[f32; 4]], w: usize, h: usize, look: Look) -> Vec<[
     // The big planes of the face, for sculpting light and shadow.
     let planes = blur(&soft_light, &alpha, w, h, (short / 14).max(6));
     let mut out = px.to_vec();
-    for y in 0..h {
+    // Rows are finished side by side on every processor core.
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
         for x in 0..w {
             let i = y * w + x;
             if px[i][3] <= 0.0 {
@@ -206,7 +221,7 @@ pub fn art_finish_with(px: &[[f32; 4]], w: usize, h: usize, look: Look) -> Vec<[
             let gy = form[(y + 2).min(h - 1) * w + x] - form[y.saturating_sub(2) * w + x];
             let steep = (gx * gx + gy * gy).sqrt();
             let lean = smooth(0.004, 0.03, steep);
-            let (fx, fy) = (x as f32 / size, y as f32 / size);
+            let (fx, fy) = ((x + origin.0) as f32 / size, (y + origin.1) as f32 / size);
             // Strokes in four fixed directions, blended by slope, so the marks never swirl or smear.
             let (mut stroke, mut total) = (0.0, 0.0);
             for (n, (dx, dy)) in [(1.0, 0.0), (0.707, 0.707), (0.0, 1.0), (-0.707, 0.707)].into_iter().enumerate() {
@@ -225,7 +240,8 @@ pub fn art_finish_with(px: &[[f32; 4]], w: usize, h: usize, look: Look) -> Vec<[
                 let weave = if (x / 3 + y / 3) % 2 == 0 { 0.35 } else { 0.0 };
                 hash01((x / 2) as i32, (y / 2) as i32, 0x51) + weave
             };
-            let relief = (tooth(x, y) - tooth(x + 1, y + 1)) * 0.035 * grain;
+            let (ax, ay) = (x + origin.0, y + origin.1);
+            let relief = (tooth(ax, ay) - tooth(ax + 1, ay + 1)) * 0.035 * grain;
             c = c.map(|v| v + relief * (1.0 - s));
             if s > 0.0 {
                 // Buttery base, with only some of the fine detail returned (pores and noise stay out).
@@ -260,10 +276,10 @@ pub fn art_finish_with(px: &[[f32; 4]], w: usize, h: usize, look: Look) -> Vec<[
             }
             for n in 0..3 {
                 let v = (c[n] + temp * [1.0, 0.15, -1.0][n]).clamp(0.0, 1.0);
-                out[i][n] = px[i][n] + (v - px[i][n]) * k;
+                row[x][n] = px[i][n] + (v - px[i][n]) * k;
             }
         }
-    }
+    });
     out
 }
 
@@ -289,6 +305,25 @@ mod tests {
         assert!(out.iter().zip(&px).all(|(a, b)| a[3] == b[3]));
         assert!(out[5 * 20 + 11][0] - out[5 * 20 + 8][0] > 0.6, "the edge stays crisp");
         assert_eq!(out[399], [0.0; 4]);
+    }
+
+    #[test]
+    fn a_part_with_enough_around_it_matches_the_whole() {
+        let (w, h) = (240usize, 200usize);
+        let px: Vec<[f32; 4]> = (0..w * h).map(|i| [0.3 + hash01((i % w / 7) as i32, (i / w / 7) as i32, 1) * 0.5, 0.35, 0.25, 1.0]).collect();
+        let look = Look { grain: 1.0, ..Look::default() };
+        let whole = art_finish_with(&px, w, h, look);
+        let m = reach(h);
+        let (x0, y0) = (150 - m, 120 - m);
+        let (pw, ph) = (w - x0, h - y0);
+        let part: Vec<[f32; 4]> = (0..pw * ph).map(|i| px[(y0 + i / pw) * w + x0 + i % pw]).collect();
+        let done = art_finish_part(&part, pw, ph, look, h, (x0, y0));
+        for y in 120..h {
+            for x in 150..w {
+                let (a, b) = (whole[y * w + x], done[(y - y0) * pw + x - x0]);
+                assert!((0..3).all(|n| (a[n] - b[n]).abs() < 0.004), "seam at {x},{y}: {a:?} {b:?}");
+            }
+        }
     }
 
     #[test]

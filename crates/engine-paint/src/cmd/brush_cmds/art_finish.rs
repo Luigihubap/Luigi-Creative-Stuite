@@ -3,11 +3,12 @@
 use super::{EngineError, Rect, Result, Session, Value, bad, damage_json, json};
 use labsgraphics_doc::Layer;
 use labsgraphics_engine_core::layer_place::{Place, insert_new};
-use labsgraphics_paint::art_finish::{Look, art_finish_with};
+use labsgraphics_paint::art_finish::{Look, art_finish_part, reach};
 use labsgraphics_paint::retouch::{Region, mix_back};
 use labsgraphics_raster::{Surface, from_rgba_into};
 
 const CMD: &str = "paint.artFinish";
+const MAX_PIXELS: usize = 150_000_000;
 
 pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let mut look = Look::default();
@@ -35,26 +36,42 @@ pub(super) fn run(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(CMD, "nothing to finish"));
     }
     let (w, h) = (bounds.width() as usize, bounds.height() as usize);
-    if w.saturating_mul(h) > 25_000_000 {
-        return Err(bad(CMD, "Oil Skin Finish handles up to 25 megapixels; select a smaller area"));
+    if w.saturating_mul(h) > MAX_PIXELS {
+        return Err(bad(CMD, "Oil Skin Finish handles up to 150 megapixels; select a smaller area"));
     }
-    let picture = labsgraphics_compose::render(&doc, bounds);
-    let done = art_finish_with(&picture.px, w, h, look);
-
+    // A section at a time, each with enough of its surroundings that no seams show, so memory
+    // follows the section and not the canvas.
+    let short = w.min(h);
+    let around = reach(short) as i32;
+    let side = (around * 3).max(2048);
     let n = fmt.channels();
-    let mut region = Region::new(bounds, n);
-    let mut enc = [0.0f32; 8];
-    for (i, px) in done.iter().enumerate() {
-        from_rgba_into(&fmt, *px, &mut enc);
-        region.data[i * n..(i + 1) * n].copy_from_slice(&enc[..n]);
-    }
-    let original = Region::read(&Surface::new(fmt), bounds);
     let selection = doc.selection.clone();
-    let new_id = s.edit("Oil Skin Finish", |doc, active| {
-        let mut layer = Layer::raster("Oil Skin Finish".to_string(), fmt);
-        if let Some(target) = layer.surface_mut() {
-            mix_back(target, &original, &region, bounds, 1.0, selection.as_ref(), false);
+    let mut layer = Layer::raster("Oil Skin Finish".to_string(), fmt);
+    if let Some(target) = layer.surface_mut() {
+        for y in (bounds.y0..bounds.y1).step_by(side as usize) {
+            for x in (bounds.x0..bounds.x1).step_by(side as usize) {
+                let rect = Rect::new(x, y, (x + side).min(bounds.x1), (y + side).min(bounds.y1));
+                let wide = Rect::new((x - around).max(bounds.x0), (y - around).max(bounds.y0), (rect.x1 + around).min(bounds.x1), (rect.y1 + around).min(bounds.y1));
+                let picture = labsgraphics_compose::render(&doc, wide);
+                let (pw, ph) = (wide.width() as usize, wide.height() as usize);
+                let origin = ((wide.x0 - bounds.x0) as usize, (wide.y0 - bounds.y0) as usize);
+                let done = art_finish_part(&picture.px, pw, ph, look, short, origin);
+                let mut region = Region::new(rect, n);
+                let mut enc = [0.0f32; 8];
+                let mut i = 0;
+                for yy in rect.y0..rect.y1 {
+                    for xx in rect.x0..rect.x1 {
+                        from_rgba_into(&fmt, done[(yy - wide.y0) as usize * pw + (xx - wide.x0) as usize], &mut enc);
+                        region.data[i..i + n].copy_from_slice(&enc[..n]);
+                        i += n;
+                    }
+                }
+                let original = Region::read(&Surface::new(fmt), rect);
+                mix_back(target, &original, &region, rect, 1.0, selection.as_ref(), false);
+            }
         }
+    }
+    let new_id = s.edit("Oil Skin Finish", move |doc, active| {
         let new_id = insert_new(doc, None, layer, Place::Auto);
         *active = Some(new_id);
         Ok(new_id)
