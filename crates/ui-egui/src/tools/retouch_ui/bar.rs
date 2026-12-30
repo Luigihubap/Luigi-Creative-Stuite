@@ -13,6 +13,7 @@ mod heal;
 pub(crate) mod history;
 mod select;
 mod tone;
+pub(crate) use tone::paint_settings;
 
 #[cfg(test)]
 mod tests;

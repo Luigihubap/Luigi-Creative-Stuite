@@ -5182,7 +5182,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "arboard",
  "async-io",
@@ -5238,7 +5238,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-algo"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft",
  "craft-develop",
@@ -5257,7 +5257,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-automation"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.23.1",
  "cap-std",
@@ -5289,7 +5289,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-cli"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "clap",
  "clap_complete",
@@ -5316,7 +5316,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-color"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-cms",
  "craft-tracked",
@@ -5326,7 +5326,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-compose"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-cms",
  "criterion",
@@ -5342,7 +5342,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-doc"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -5355,7 +5355,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-engine"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "blake3",
  "craft-affinity",
@@ -5387,7 +5387,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-engine-core"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -5437,7 +5437,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-engine-paint"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-cms",
  "labsgraphics-algo",
@@ -5456,7 +5456,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-engine-vector"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -5485,7 +5485,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-format"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "blake3",
  "craft-image-codecs",
@@ -5511,7 +5511,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-geom"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -5520,7 +5520,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-gpu"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "bytemuck",
  "craft-cms",
@@ -5541,7 +5541,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-io"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "blake3",
  "craft",
@@ -5588,14 +5588,14 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-ipp"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-ipp",
 ]
 
 [[package]]
 name = "labsgraphics-oil-round-proof"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "labsgraphics-algo",
  "rayon",
@@ -5603,7 +5603,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-ops"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -5612,7 +5612,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-paint"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.23.1",
  "craft-cms",
@@ -5629,7 +5629,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-plugins"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "labsgraphics-color",
  "labsgraphics-geom",
@@ -5645,7 +5645,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-raster"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-tracked",
  "craft-ui-macros",
@@ -5663,7 +5663,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-raw"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-develop",
  "craft-image-codecs",
@@ -5678,7 +5678,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-tablet"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "block2 0.6.2",
  "log",
@@ -5694,7 +5694,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-testkit"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "memory-stats",
  "serde_json",
@@ -5703,7 +5703,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-text"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.23.1",
  "craft",
@@ -5721,7 +5721,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-ui-egui"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -5767,7 +5767,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-vector"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "labsgraphics-color",
  "labsgraphics-doc",
@@ -5778,7 +5778,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-web"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "craft-image-codecs",
  "craft-psd",
@@ -5801,7 +5801,7 @@ dependencies = [
 
 [[package]]
 name = "labsgraphics-web-boot"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "flate2",
  "js-sys",
@@ -11142,7 +11142,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "0.23.1"
+version = "0.23.2"
 dependencies = [
  "chrono",
  "craft",

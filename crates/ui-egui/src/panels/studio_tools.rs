@@ -249,7 +249,7 @@ const QUICK_BRUSHES: [QuickBrush; 9] = [
     QuickBrush {
         label: "Palette Knife",
         preset: "Palette Knife",
-        hover: "Spreads, scrapes and raises thick paint. Paint Settings in the options bar sets the thickness, soft to thick",
+        hover: "Spreads, scrapes and raises thick paint. Paint Settings sets the thickness, soft to thick",
         size: 55.0,
         smoothing: 0.15,
         smudge: None,
@@ -304,7 +304,7 @@ fn shelf_button(ui: &mut egui::Ui, q: &QuickBrush, index: usize, width: f32, on:
 }
 
 /// Longest side of the Oil Skin Finish preview, in pixels.
-const PREVIEW_SIDE: usize = 480;
+const PREVIEW_SIDE: usize = 960;
 
 /// The open Oil Skin Finish window.
 #[derive(Clone)]
@@ -316,6 +316,9 @@ struct FinishDialog {
     /// The preview, and the settings it was made with.
     shown: Option<(Look, bool, egui::TextureHandle)>,
     before: bool,
+    /// Preview zoom (1 is the whole picture) and the point at the middle of the view, 0..1.
+    zoom: f32,
+    center: egui::Vec2,
 }
 
 /// The visible picture (the selected area, if any), scaled down for the preview.
@@ -351,6 +354,31 @@ fn preview_source(app: &LabsGraphicsApp) -> Option<(Vec<[f32; 4]>, [usize; 2])> 
     Some((small, [sw, sh]))
 }
 
+/// The preview picture: the wheel zooms about the pointer and a right (or left) drag pans. The wheel is
+/// used up here, so nothing behind the window moves.
+fn zoom_view(ui: &mut egui::Ui, texture: egui::TextureId, size: egui::Vec2, zoom: &mut f32, center: &mut egui::Vec2) {
+    let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    if let Some(pointer) = resp.hover_pos() {
+        let factor = ui.input_mut(|i| {
+            let factor = (i.smooth_scroll_delta.y * 0.005).exp() * i.zoom_delta();
+            i.smooth_scroll_delta = egui::Vec2::ZERO;
+            factor
+        });
+        let next = (*zoom * factor).clamp(1.0, 16.0);
+        let at = (pointer - rect.min) / rect.size() - egui::Vec2::splat(0.5);
+        *center += at / *zoom - at / next;
+        *zoom = next;
+    }
+    if resp.dragged() {
+        *center -= resp.drag_delta() / rect.size() / *zoom;
+    }
+    let half = 0.5 / *zoom;
+    *center = center.clamp(egui::Vec2::splat(half), egui::Vec2::splat(1.0 - half));
+    let uv = egui::Rect::from_center_size(center.to_pos2(), egui::Vec2::splat(half * 2.0));
+    ui.painter().image(texture, rect, uv, egui::Color32::WHITE);
+    resp.on_hover_cursor(egui::CursorIcon::Grab);
+}
+
 /// The Oil Skin Finish button and its window: sliders, a live preview, then OK or Cancel.
 fn finish_button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     let id = egui::Id::new("oil_skin_finish_dialog");
@@ -361,7 +389,7 @@ fn finish_button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     {
         match preview_source(app) {
             Some((source, size)) => {
-                let open = FinishDialog { look: Look::default(), source: source.into(), size, shown: None, before: false };
+                let open = FinishDialog { look: Look::default(), source: source.into(), size, shown: None, before: false, zoom: 1.0, center: egui::Vec2::splat(0.5) };
                 ui.data_mut(|d| d.insert_temp(id, open));
             }
             None => app.ui.status = "Oil Skin Finish handles up to 25 megapixels; select a smaller area".into(),
@@ -392,7 +420,7 @@ fn finish_button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             if let Some((_, _, t)) = &open.shown {
                 let s = t.size_vec2();
                 let fit = (room.x.min(640.0) / s.x).min(room.y.min(640.0) / s.y).max(0.1);
-                ui.image((t.id(), s * fit));
+                zoom_view(ui, t.id(), s * fit, &mut open.zoom, &mut open.center);
             }
             ui.vertical(|ui| {
                 egui::ScrollArea::vertical().max_height((screen.y - 180.0).max(200.0)).show(ui, |ui| {
@@ -483,7 +511,12 @@ fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     stabilizer(app, ui);
     finish_button(app, ui);
-    let Some(q) = picked else { return };
+    if let Some(q) = picked {
+        use_quick(app, ui, q);
+    }
+}
+
+fn use_quick(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, q: &QuickBrush) {
     leave_graphite(app, ui);
     let tool = if q.smudge.is_some() || q.knife { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
     crate::tool_memory::select(app, tool);
@@ -512,6 +545,50 @@ fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         o.impasto_texture = 85.0;
         o.impasto_variation = 10.0;
         o.impasto_follow = true;
+    }
+}
+
+/// The Soft Skin Blend Settings button and pop-up. OK selects the brush with these values; Cancel changes nothing.
+pub(super) fn skin_blend_settings(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    let id = egui::Id::new("soft_skin_blend_settings");
+    if ui.button("Soft Skin Blend Settings…").clicked() {
+        // Size, strength, softness, brush marks.
+        let q = &QUICK_BRUSHES[6];
+        let (strength, bristles) = q.smudge.unwrap_or((45.0, 22.0));
+        let mut v = [q.size, strength, 30.0, bristles];
+        if app.session.tools.current_preset.as_deref() == Some(q.preset) {
+            let b = &app.session.tools.brush;
+            v = [b.size, app.ui.tool_options.strength, (1.0 - b.hardness) * 100.0, app.ui.tool_options.bristles];
+        }
+        ui.data_mut(|d| d.insert_temp(id, v));
+    }
+    let Some(mut v) = ui.data(|d| d.get_temp::<[f32; 4]>(id)) else { return };
+    let (mut ok, mut cancel) = (false, false);
+    let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
+        ui.heading("Soft Skin Blend Settings");
+        ui.add(egui::Slider::new(&mut v[0], 1.0..=300.0).text("Size"));
+        ui.add(egui::Slider::new(&mut v[1], 0.0..=100.0).suffix("%").text("Strength"));
+        ui.add(egui::Slider::new(&mut v[2], 0.0..=100.0).suffix("%").text("Softness"));
+        ui.add(egui::Slider::new(&mut v[3], 0.0..=100.0).suffix("%").text("Brush marks"));
+        ui.separator();
+        ui.horizontal(|ui| {
+            ok = ui.button("OK").clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+    });
+    cancel |= !ok && modal.should_close();
+    if !ok && !cancel {
+        ui.data_mut(|d| d.insert_temp(id, v));
+        return;
+    }
+    ui.data_mut(|d| d.remove::<[f32; 4]>(id));
+    if ok {
+        use_quick(app, ui, &QUICK_BRUSHES[6]);
+        app.session.tools.brush.size = v[0];
+        app.session.tools.brush.hardness = 1.0 - v[2] / 100.0;
+        app.session.tools.brush_changed();
+        app.ui.tool_options.strength = v[1];
+        app.ui.tool_options.bristles = v[3];
     }
 }
 

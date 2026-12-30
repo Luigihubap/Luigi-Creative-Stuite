@@ -246,52 +246,49 @@ fn impasto_controls(ui: &mut egui::Ui, app: &mut LabsGraphicsApp) {
         o.impasto_texture = p.texture;
         o.impasto_variation = p.variation;
     }
-    if app.ui.tool_options.impasto_mode == "off" {
-        return;
-    }
-    // One drop-down for the rest, so the bar never runs off a narrow window.
-    let config = egui::containers::menu::MenuConfig::new().close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
-    egui::containers::menu::MenuButton::new(tl!("Paint Settings")).config(config).ui(ui, |ui| {
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Color Load"), bind_tracked!(app.ui.tool_options => impasto_load), 0.0..=100.0).whole().unit("%").show(ui);
-        });
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Texture"), bind_tracked!(app.ui.tool_options => impasto_texture), 0.0..=100.0).whole().unit("%").show(ui);
-        });
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Color Variation"), bind_tracked!(app.ui.tool_options => impasto_variation), 0.0..=100.0).whole().unit("%").show(ui);
-        });
-        check(ui, tl!("Follow Stroke"), bind_tracked!(app.ui.tool_options => impasto_follow), true, Some(tl!("The tip turns with the stroke direction")));
-        if !app.ui.tool_options.impasto_follow {
-            ui.horizontal(|ui| {
-                let _ = number(tl!("Direction"), bind_tracked!(app.ui.tool_options => impasto_angle), -180.0..=180.0).whole().unit("°").show(ui);
-            });
-        }
-        // Stage 2: how thick the paint is laid (kept in the layer's height map, apart from its colour)
-        // and how the document lights that thickness.
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Paint Thickness"), bind_tracked!(app.ui.tool_options => paint_thickness), 0.0..=100.0).whole().unit("%").show(ui);
-        });
-        let doc_light = app.session.active().map(|d| d.doc.paint_light);
-        if let Some(l) = doc_light {
-            let o = &mut app.ui.tool_options;
-            (o.light_azimuth, o.light_elevation, o.light_relief) = (l.azimuth, l.elevation, l.relief);
-        }
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Light Direction"), bind_tracked!(app.ui.tool_options => light_azimuth), 0.0..=360.0).whole().unit("°").show(ui);
-        });
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Light Height"), bind_tracked!(app.ui.tool_options => light_elevation), 5.0..=90.0).whole().unit("°").show(ui);
-        });
-        ui.horizontal(|ui| {
-            let _ = number(tl!("Relief"), bind_tracked!(app.ui.tool_options => light_relief), 0.0..=400.0).whole().unit("%").show(ui);
-        });
-        if let Some(l) = doc_light {
-            let o = &app.ui.tool_options;
-            let want = (o.light_azimuth, o.light_elevation, o.light_relief);
-            if want != (l.azimuth, l.elevation, l.relief) {
-                let _ = app.run("paint.setPaintLighting", json!({"azimuth": want.0, "elevation": want.1, "relief": want.2}));
-            }
-        }
+}
+
+/// The Impasto Mix paint settings, shown in the Paint Settings pop-up.
+pub(crate) fn paint_settings(ui: &mut egui::Ui, app: &mut LabsGraphicsApp) {
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Color Load"), bind_tracked!(app.ui.tool_options => impasto_load), 0.0..=100.0).whole().unit("%").show(ui);
     });
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Texture"), bind_tracked!(app.ui.tool_options => impasto_texture), 0.0..=100.0).whole().unit("%").show(ui);
+    });
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Color Variation"), bind_tracked!(app.ui.tool_options => impasto_variation), 0.0..=100.0).whole().unit("%").show(ui);
+    });
+    check(ui, tl!("Follow Stroke"), bind_tracked!(app.ui.tool_options => impasto_follow), true, Some(tl!("The tip turns with the stroke direction")));
+    if !app.ui.tool_options.impasto_follow {
+        ui.horizontal(|ui| {
+            let _ = number(tl!("Direction"), bind_tracked!(app.ui.tool_options => impasto_angle), -180.0..=180.0).whole().unit("°").show(ui);
+        });
+    }
+    // Stage 2: how thick the paint is laid (kept in the layer's height map, apart from its colour)
+    // and how the document lights that thickness.
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Paint Thickness"), bind_tracked!(app.ui.tool_options => paint_thickness), 0.0..=100.0).whole().unit("%").show(ui);
+    });
+    let doc_light = app.session.active().map(|d| d.doc.paint_light);
+    if let Some(l) = doc_light {
+        let o = &mut app.ui.tool_options;
+        (o.light_azimuth, o.light_elevation, o.light_relief) = (l.azimuth, l.elevation, l.relief);
+    }
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Light Direction"), bind_tracked!(app.ui.tool_options => light_azimuth), 0.0..=360.0).whole().unit("°").show(ui);
+    });
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Light Height"), bind_tracked!(app.ui.tool_options => light_elevation), 5.0..=90.0).whole().unit("°").show(ui);
+    });
+    ui.horizontal(|ui| {
+        let _ = number(tl!("Relief"), bind_tracked!(app.ui.tool_options => light_relief), 0.0..=400.0).whole().unit("%").show(ui);
+    });
+    if let Some(l) = doc_light {
+        let o = &app.ui.tool_options;
+        let want = (o.light_azimuth, o.light_elevation, o.light_relief);
+        if want != (l.azimuth, l.elevation, l.relief) {
+            let _ = app.run("paint.setPaintLighting", json!({"azimuth": want.0, "elevation": want.1, "relief": want.2}));
+        }
+    }
 }

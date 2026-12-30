@@ -325,37 +325,136 @@ pub(crate) fn take(app: &mut LabsGraphicsApp, _ctx: &egui::Context) {
             }
         }
         Some(_) => revert(app),
-        None => match app.framework.dialogs.get::<CanvasTextureDialog>().map(|d| d.surface.clamped()) {
+        None => match app.framework.dialogs.get::<CanvasTextureDialog>().map(|d| d.surface.clamped()).or_else(|| popup_surface(_ctx)) {
             Some(wanted) => sync(app, wanted),
             None => revert(app),
         },
     }
 }
 
+/// The open Canvas Properties pop-up: the choice being edited, and what Cancel puts back.
+#[derive(Clone)]
+struct Popup {
+    /// The Paint Settings pop-up, rather than the Canvas Properties one.
+    paint: bool,
+    surface: CanvasSurface,
+    grain: f32,
+    rough: f32,
+    load: f32,
+    texture: f32,
+    variation: f32,
+    follow: bool,
+    angle: f32,
+    thickness: f32,
+    light: Option<(f32, f32, f32)>,
+    seen: u64,
+}
+
+fn popup_id() -> egui::Id {
+    egui::Id::new("luigi_canvas_properties_popup")
+}
+
+/// The pop-up's paper choice while it is on screen, for the live preview.
+fn popup_surface(ctx: &egui::Context) -> Option<CanvasSurface> {
+    let now = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<Popup>(popup_id())).filter(|p| now.saturating_sub(p.seen) <= 1).map(|p| p.surface.clamped())
+}
+
+fn open_popup(app: &LabsGraphicsApp, ctx: &egui::Context, paint: bool) {
+    let o = &app.ui.tool_options;
+    let open = Popup {
+        paint,
+        surface: document_surface(app),
+        grain: app.ui.canvas_grain,
+        rough: app.ui.canvas_roughness,
+        load: o.impasto_load,
+        texture: o.impasto_texture,
+        variation: o.impasto_variation,
+        follow: o.impasto_follow,
+        angle: o.impasto_angle,
+        thickness: o.paint_thickness,
+        light: app.session.active().map(|d| (d.doc.paint_light.azimuth, d.doc.paint_light.elevation, d.doc.paint_light.relief)),
+        seen: ctx.cumulative_pass_nr(),
+    };
+    ctx.data_mut(|d| d.insert_temp(popup_id(), open));
+}
+
+fn popup(app: &mut LabsGraphicsApp, ctx: &egui::Context) {
+    let Some(mut open) = ctx.data(|d| d.get_temp::<Popup>(popup_id())) else { return };
+    open.seen = ctx.cumulative_pass_nr();
+    let screen = ctx.content_rect().size();
+    let (mut ok, mut cancel) = (false, false);
+    let modal = egui::Modal::new(popup_id()).show(ctx, |ui| {
+        ui.heading(if open.paint { "Paint Settings" } else { "Canvas Properties" });
+        egui::ScrollArea::both().max_width(screen.x - 48.0).max_height((screen.y - 160.0).max(200.0)).show(ui, |ui| {
+            if open.paint {
+                if app.ui.tool_options.impasto_mode == "off" {
+                    ui.label("Choose an Impasto Mix in the top bar to use these.");
+                } else {
+                    crate::tools::retouch_ui::bar::paint_settings(ui, app);
+                }
+            } else {
+                let g = ui.add(egui::Slider::new(&mut app.ui.canvas_grain, 0.0..=100.0).suffix("%").text("Grain")).changed();
+                let r = ui.add(egui::Slider::new(&mut app.ui.canvas_roughness, 0.0..=10.0).text("Roughness")).changed();
+                if g || r {
+                    apply(app);
+                }
+                ui.separator();
+                content(ui, &mut open.surface);
+            }
+        });
+        ui.separator();
+        ui.horizontal(|ui| {
+            ok = ui.button("OK").clicked();
+            cancel = ui.button("Cancel").clicked();
+        });
+    });
+    cancel |= !ok && modal.should_close();
+    if !ok && !cancel {
+        ctx.data_mut(|d| d.insert_temp(popup_id(), open));
+        return;
+    }
+    ctx.data_mut(|d| d.remove::<Popup>(popup_id()));
+    revert(app);
+    if ok {
+        let s = open.surface.clamped();
+        if app.session.active().is_some() && s != document_surface(app) {
+            if let Err(error) = app.run("paint.setCanvasSurface", serde_json::json!({"texture": s.texture.id(), "color": hex(s.color), "scale": s.scale})) {
+                app.ui.status = error;
+                app.ui.status_error = true;
+            }
+        }
+    } else {
+        app.ui.canvas_grain = open.grain;
+        app.ui.canvas_roughness = open.rough;
+        let o = &mut app.ui.tool_options;
+        (o.impasto_load, o.impasto_texture, o.impasto_variation) = (open.load, open.texture, open.variation);
+        (o.impasto_follow, o.impasto_angle, o.paint_thickness) = (open.follow, open.angle, open.thickness);
+        let now = app.session.active().map(|d| (d.doc.paint_light.azimuth, d.doc.paint_light.elevation, d.doc.paint_light.relief));
+        if let Some((a, e, r)) = open.light
+            && now != open.light
+        {
+            (o.light_azimuth, o.light_elevation, o.light_relief) = (a, e, r);
+            let _ = app.run("paint.setPaintLighting", serde_json::json!({"azimuth": a, "elevation": e, "relief": r}));
+        }
+    }
+    app.ui.canvas_applied = Some(document_surface(app));
+    apply(app);
+}
+
 pub(crate) fn panel(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     follow_document(app);
-    let mut grain = app.ui.canvas_grain;
-    let mut rough = app.ui.canvas_roughness;
-    let g = ui.add(egui::Slider::new(&mut grain, 0.0..=100.0).suffix("%").text("Grain")).changed();
-    let r = ui.add(egui::Slider::new(&mut rough, 0.0..=10.0).text("Roughness")).changed();
-    if g || r {
-        app.ui.canvas_grain = grain;
-        app.ui.canvas_roughness = rough;
-        apply(app);
-    }
-
-    // Canvas Texture: shows the document's current paper and opens the dialog.
-    let cur = document_surface(app);
-    let has_doc = app.session.active().is_some();
-    ui.horizontal(|ui| {
-        ui.label("Canvas Texture");
-        let handle = swatch(ui.ctx(), "button", cur, [28, 28], false);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(28.0, 28.0), egui::Sense::hover());
-        ui.painter().image(handle.id(), rect, full_uv(), egui::Color32::WHITE);
-        if ui.add_enabled(has_doc, egui::Button::new(cur.texture.label())).on_hover_text("Choose the canvas texture, colour and scale").clicked() {
-            app.framework.dialogs.open(CanvasTextureDialog { surface: cur });
+    let ctx = ui.ctx().clone();
+    ui.horizontal_wrapped(|ui| {
+        if ui.button("Canvas Properties…").on_hover_text("Grain, roughness and canvas texture").clicked() {
+            open_popup(app, &ctx, false);
         }
+        if ui.button("Paint Settings…").on_hover_text("How the paint is laid and lit").clicked() {
+            open_popup(app, &ctx, true);
+        }
+        super::studio_tools::skin_blend_settings(app, ui);
     });
+    popup(app, &ctx);
 }
 
 #[cfg(test)]

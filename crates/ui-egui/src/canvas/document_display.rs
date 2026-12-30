@@ -142,11 +142,17 @@ pub(crate) fn view_follows_pointer(app: &LabsGraphicsApp) -> bool {
     crate::crop_ui::moves_view(app)
 }
 
+/// Whether the Luigi Art workspace is the current one.
+pub(crate) fn art_workspace(app: &LabsGraphicsApp) -> bool {
+    app.workspaces.set.current == crate::panels::brand::LUIGI_WORKSPACE_ID
+}
+
 /// The user's navigation choices from Preferences (General, Tools, Enhanced Controls).
 pub(crate) fn navigation(app: &LabsGraphicsApp) -> NavigationOptions {
     let p = app.session.prefs();
     let mut options = NavigationOptions::default();
-    options.wheel = if p.general.zoom_with_scroll_wheel { WheelScheme::Zoom } else { WheelScheme::Scroll };
+    // Luigi Art always zooms with the wheel; Graphics follows Preferences.
+    options.wheel = if art_workspace(app) || p.general.zoom_with_scroll_wheel { WheelScheme::Zoom } else { WheelScheme::Scroll };
     options.animated_zoom = p.general.animated_zoom;
     options.zoom_clicked_point_to_center = p.tools.zoom_clicked_point_to_center;
     options.flick_panning = p.tools.enable_flick_panning;
