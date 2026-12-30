@@ -607,6 +607,8 @@ impl Smudge {
         let Some(st) = self.impasto.as_mut() else { return };
         // Stage 2: the thickness store (its lock is held for the dab; a poisoned one still works).
         let mut store = self.heights.as_ref().map(|h| h.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        // The paint's body (Paint Thickness), when this stroke records thickness.
+        let body = store.as_ref().map(|hs| hs.thickness);
         let thickness = store.as_ref().map_or(0.0, |h| h.thickness);
         let wr = work.rect;
         let r = fp.dab.radius.max(1.0);
@@ -642,6 +644,11 @@ impl Smudge {
             let fg = st.chan[0];
             st.start(fg, under);
         }
+        // A blade has no side to face until the stroke moves, so it lays nothing until then.
+        let blade = mode == ImpastoMode::Knife && body.is_some();
+        if blade && st.params.angle.is_none() && self.dir.is_none() {
+            return;
+        }
         let load = st.load();
         let (mut acc, mut ws) = ([[0.0f32; 3]; 3], [0.0f32; 3]);
         let (mut dep, mut count) = (0.0f32, 0u32);
@@ -655,6 +662,11 @@ impl Smudge {
                     continue;
                 }
                 let (u, v) = tip(x, y);
+                // The blade is a flat bar across the stroke, so its marks end square.
+                let cov0 = if blade { cov0 * ((0.45 * r - v.abs()) / (0.15 * r) + 0.5).clamp(0.0, 1.0) } else { cov0 };
+                if cov0 <= 0.002 {
+                    continue;
+                }
                 let (xf, yf) = (x as f32, y as f32);
                 let lane = lane_of(u, r);
                 let ch = st.channel_of(lane);
@@ -666,8 +678,18 @@ impl Smudge {
                     ws[ch] += cov0;
                 }
                 // The blade has a hard edge; the other tips keep the tip's own softness.
-                let cov = if mode == ImpastoMode::Knife { ((cov0 - 0.3) / 0.4).clamp(0.0, 1.0) } else { cov0 };
-                let h = tip_height(mode, u, v, r, xf, yf, seed);
+                let cov = match (mode, body) {
+                    (ImpastoMode::Knife, Some(t)) => crate::impasto::knife_edge(cov0, t),
+                    (ImpastoMode::Knife, None) => ((cov0 - 0.3) / 0.4).clamp(0.0, 1.0),
+                    _ => cov0,
+                };
+                let mut h = tip_height(mode, u, v, r, xf, yf, seed);
+                if mode == ImpastoMode::Knife
+                    && let Some(t) = body
+                {
+                    // Thick paint holds the blade's ridges; soft paint levels out.
+                    h = (h + crate::impasto::knife_ridges(u, r, xf, yf, seed) * 0.7 * t).clamp(0.0, 1.0);
+                }
                 let w = (cov * strength * tip_density(mode, h, tex) * (0.25 + 0.75 * load)).clamp(0.0, 1.0);
                 if w <= 0.0 {
                     continue;
@@ -679,8 +701,22 @@ impl Smudge {
                     Some(hs) => {
                         if thickness > 0.0 {
                             let cur = hs.get(x, y);
-                            let target = height_target(mode, h, thickness, load, cur);
-                            hs.set(x, y, cur + (target - cur) * w);
+                            let mut target = height_target(mode, h, thickness, load, cur);
+                            if mode == ImpastoMode::Knife {
+                                target = crate::impasto::knife_scrape(target, hs.before(x, y));
+                            }
+                            let mut laid = cur + (target - cur) * w;
+                            if mode == ImpastoMode::Knife {
+                                // What the blade shaves off is pushed out to its edges; soft paint
+                                // runs off it sooner.
+                                st.ridge = (st.ridge + (cur - laid).max(0.0)).min(200.0);
+                                if u.abs() > 0.72 * r {
+                                    let push = (st.ridge * 0.008).min((1.0 - laid).max(0.0) * 0.08 * thickness);
+                                    laid += push;
+                                    st.ridge -= push;
+                                }
+                            }
+                            hs.set(x, y, laid);
                         }
                         st.chan[ch]
                     }
@@ -705,8 +741,14 @@ impl Smudge {
             }
         }
         let sampled = [0, 1, 2].map(|c| (ws[c] > 0.0).then(|| [acc[c][0] / ws[c], acc[c][1] / ws[c], acc[c][2] / ws[c]]));
-        st.decay(dep / count.max(1) as f32);
-        st.carry(sampled, 1.0);
+        // A loaded blade holds its paint far longer than bristles do.
+        st.decay(dep / count.max(1) as f32 * if blade { 0.2 } else { 1.0 });
+        // A knife drags soft paint along far more readily than thick paint.
+        let drag = match (mode, body) {
+            (ImpastoMode::Knife, Some(t)) => 0.04 + 0.4 * (1.0 - t) * (1.0 - t),
+            _ => 1.0,
+        };
+        st.carry(sampled, drag);
     }
 
     /// Apply one dab to the working copy.
@@ -1189,6 +1231,61 @@ mod tests {
         let (bristle, knife) = (col_profile(Bristle), col_profile(Knife));
         assert_ne!(bristle, knife);
         assert!(spread(&bristle) > 0.0 && spread(&knife) > 0.0, "both raise paint");
+    }
+
+    /// A light knife pass shaves thick paint without wiping it off, and bare canvas is as before.
+    #[test]
+    fn a_knife_pass_keeps_part_of_the_paint_under_it() {
+        use crate::impasto::{HeightStroke, ImpastoMode::Knife};
+        use std::sync::{Arc, Mutex};
+        let run = |base: Option<Surface>| {
+            let mut hs = HeightStroke::new(0.2);
+            hs.set_base(base);
+            let store = Arc::new(Mutex::new(hs));
+            let mut s = Surface::new(PixelFormat::RGBA8);
+            s.fill_rect(Rect::new(0, 0, 90, 50), &[1.0, 1.0, 1.0, 1.0]);
+            let st = stroke(&[(15.0, 25.0), (75.0, 25.0)], 20.0, 0.8);
+            let mut sm = Smudge::new(0.8, None, 20.0).with_alpha(Some(3)).with_impasto_if(true, impasto_params(Knife, 3), [0.95, 0.85, 0.05]).with_paint_height(store.clone());
+            apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| sm.dab(w, fp)).unwrap();
+            drop(sm);
+            Arc::try_unwrap(store).ok().unwrap().into_inner().unwrap().commit(1.0, None)
+        };
+        let mut thick = Surface::new(crate::impasto::height_format());
+        thick.fill_rect(Rect::new(0, 0, 90, 50), &[0.8]);
+        let (over, bare) = (run(Some(thick)).rgba(45, 25)[0], run(None).rgba(45, 25)[0]);
+        assert!(over < 0.75, "the blade shaves the paint: {over}");
+        assert!(over > bare + 0.2, "the paint under it survives: {over}, bare {bare}");
+    }
+
+    /// One long knife stroke over white, and its thickness.
+    fn knife_long(thickness: f32) -> (Surface, Surface) {
+        use crate::impasto::{HeightStroke, ImpastoMode::Knife};
+        use std::sync::{Arc, Mutex};
+        let store = Arc::new(Mutex::new(HeightStroke::new(thickness)));
+        let mut s = Surface::new(PixelFormat::RGBA8);
+        s.fill_rect(Rect::new(0, 0, 400, 50), &[1.0, 1.0, 1.0, 1.0]);
+        let st = stroke(&[(15.0, 25.0), (385.0, 25.0)], 20.0, 0.8);
+        let mut sm = Smudge::new(0.8, None, 20.0).with_alpha(Some(3)).with_impasto_if(true, impasto_params(Knife, 3), [0.8, 0.1, 0.1]).with_paint_height(store.clone());
+        apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| sm.dab(w, fp)).unwrap();
+        drop(sm);
+        (s, Arc::try_unwrap(store).ok().unwrap().into_inner().unwrap().commit(1.0, None))
+    }
+
+    #[test]
+    fn a_thick_knife_stroke_keeps_its_colour_to_the_end() {
+        let c = knife_long(0.9).0.rgba(360, 25);
+        assert!(c[0] - c[1] > 0.35, "still red, not washed into the white: {c:?}");
+    }
+
+    #[test]
+    fn thick_paint_holds_deeper_knife_ridges_than_soft() {
+        let relief = |t: f32| {
+            let h = knife_long(t).1;
+            // The step between neighbours across the blade, in the middle of the stroke.
+            (100..300).flat_map(|x| (19..31).map(move |y| (x, y))).map(|(x, y)| (h.rgba(x, y + 1)[0] - h.rgba(x, y)[0]).abs()).sum::<f32>()
+        };
+        let (soft, thick) = (relief(0.15), relief(0.9));
+        assert!(soft > 0.0 && thick > soft * 3.0, "soft {soft} thick {thick}");
     }
 
     /// Stage 1 behaviour is unchanged when no thickness store is attached.

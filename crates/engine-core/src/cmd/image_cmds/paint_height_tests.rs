@@ -148,3 +148,53 @@ fn depth_conversion_and_plain_documents_are_left_alone() {
     run(&mut plain, "image.imageSize", json!({"percent": 200}));
     assert_eq!(doc(&plain).paint_light.relief, relief, "a document without thickness keeps its light");
 }
+
+/// The stored thickness at every pixel of a window large enough for the moves below.
+fn thickness(d: &Document) -> Vec<f32> {
+    d.layers[0].paint_height.as_ref().unwrap().read_region(Rect::new(-32, -32, 384, 320))
+}
+
+/// The thickness of `before` moved by (`dx`, `dy`) is exactly the thickness of `after`.
+fn thickness_moved(before: &Document, after: &Document, dx: i32, dy: i32, what: &str) {
+    let (a, b) = (before.layers[0].paint_height.as_ref().unwrap(), after.layers[0].paint_height.as_ref().unwrap());
+    for y in -16..64 {
+        for x in -16..80 {
+            assert_eq!(b.pixel(x + dx, y + dy), a.pixel(x, y), "{what}: thickness at {x},{y}");
+        }
+    }
+    assert_eq!(b.format(), paint_height_format(), "{what}: format");
+}
+
+#[test]
+fn moving_a_layer_moves_its_thickness_with_undo_redo_and_drag_preview() {
+    // Within a tile, to negative coordinates, and across a tile boundary.
+    for (dx, dy) in [(9, 5), (-14, -11), (263, 259)] {
+        let mut s = session(false);
+        let before = doc(&s).clone();
+        let id = before.layers[0].id;
+
+        let preview = crate::layer_multi_cmds::moved(&before, &[id], dx, dy).unwrap();
+        thickness_moved(&before, &preview, dx, dy, "drag preview");
+
+        run(&mut s, "layer.translate", json!({"layer": id.0, "dx": dx, "dy": dy}));
+        thickness_moved(&before, doc(&s), dx, dy, "move");
+        let after = thickness(doc(&s));
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(thickness(doc(&s)), thickness(&before), "undo {dx},{dy}");
+        run(&mut s, "edit.redo", json!({}));
+        assert_eq!(thickness(doc(&s)), after, "redo {dx},{dy}");
+    }
+}
+
+#[test]
+fn moving_a_layer_without_thickness_does_not_create_any() {
+    let mut bare = doc(&session(false)).clone();
+    bare.layers[0].paint_height = None;
+    let id = bare.layers[0].id;
+    let mut s = crate::session();
+    s.add_document(bare.clone(), None);
+    assert!(crate::layer_multi_cmds::moved(&bare, &[id], 9, 5).unwrap().layers[0].paint_height.is_none());
+    run(&mut s, "layer.translate", json!({"layer": id.0, "dx": 9, "dy": 5}));
+    assert!(doc(&s).layers[0].paint_height.is_none());
+    assert!(doc(&s).layers[0].surface().unwrap().pixel(21, 13)[3] > 0.5, "the colour still moves");
+}

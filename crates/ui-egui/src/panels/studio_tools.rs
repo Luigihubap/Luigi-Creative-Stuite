@@ -224,10 +224,12 @@ struct QuickBrush {
     smoothing: f32,
     /// `Some((strength, bristles))` in percent makes this a Smudge brush.
     smudge: Option<(f32, f32)>,
+    /// Loads the foreground colour on the Impasto Mix knife, which lays real paint thickness.
+    knife: bool,
 }
 
 const fn quick(label: &'static str, preset: &'static str, hover: &'static str, size: f32, smoothing: f32, smudge: Option<(f32, f32)>) -> QuickBrush {
-    QuickBrush { label, preset, hover, size, smoothing, smudge }
+    QuickBrush { label, preset, hover, size, smoothing, smudge, knife: false }
 }
 
 /// The Painter's Shelf: six painting brushes, then three paint smudges.
@@ -235,7 +237,15 @@ const QUICK_BRUSHES: [QuickBrush; 9] = [
     quick("Block-in", "Oil Flat Bristle", "Big shapes and first colours", 60.0, 0.15, None),
     quick("Oil Blend", "Soft Oil Blend", "Thin, soft layers between colours", 90.0, 0.15, None),
     quick("Dry Brush", "Dry Scumble", "Broken, textured colour", 80.0, 0.1, None),
-    quick("Palette Knife", "Palette Knife", "Flat, sharp-edged strokes", 55.0, 0.15, None),
+    QuickBrush {
+        label: "Palette Knife",
+        preset: "Palette Knife",
+        hover: "Spreads, scrapes and raises thick paint. Paint Thickness in the options bar sets soft to thick",
+        size: 55.0,
+        smoothing: 0.15,
+        smudge: None,
+        knife: true,
+    },
     quick("Detail", "Oil Filbert", "Eyes, lips and small shapes", 12.0, 0.35, None),
     quick("Highlight", "Thick Paint", "Small raised-looking marks", 16.0, 0.25, None),
     quick("Soft Skin Blend", "Smudge: Skin Blend", "Gentle blend with a few brush marks", 60.0, 0.15, Some((45.0, 22.0))),
@@ -278,6 +288,26 @@ fn shelf_button(ui: &mut egui::Ui, q: &QuickBrush, index: usize, width: f32, on:
     response
 }
 
+/// Steadying for the current tool's brush: how far it trails the pointer, and curved mouse strokes.
+fn stabilizer(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    let smoothing = &app.session.tools.brush.smoothing;
+    let mut amount = if smoothing.enabled { smoothing.amount } else { 0.0 };
+    let mut curve = smoothing.mouse_curve;
+    let before = (amount, curve);
+    percent(ui, &mut amount, "Stabilizer", "Steadies a shaky hand. Higher is smoother but trails further behind the pointer");
+    ui.checkbox(&mut curve, "Curved mouse strokes").on_hover_text("Rounds the corners of a mouse stroke (needs Stabilizer above 0). Pen strokes are not curved");
+    ui.add_space(6.0);
+    if (amount, curve) == before {
+        return;
+    }
+    let smoothing = &mut app.session.tools.brush.smoothing;
+    smoothing.enabled = true;
+    smoothing.amount = amount;
+    smoothing.mouse_curve = curve;
+    smoothing.catch_up_on_end = true;
+    app.session.tools.brush_changed();
+}
+
 /// The Painter's Shelf. Mouse strokes use each preset's Mouse Pressure; a pen's own
 /// pressure takes over as soon as one is connected.
 fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
@@ -291,7 +321,7 @@ fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         }
         egui::Grid::new(ui.id().with(("quick_paint", section))).spacing([4.0, 4.0]).show(ui, |ui| {
             for (i, q) in QUICK_BRUSHES.iter().enumerate().skip(start).take(count) {
-                let tool = if q.smudge.is_some() { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
+                let tool = if q.smudge.is_some() || q.knife { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
                 let on = app.ui.tool == tool && app.session.tools.current_preset.as_deref() == Some(q.preset);
                 if shelf_button(ui, q, i, width, on).on_hover_text(q.hover).clicked() {
                     picked = Some(q);
@@ -303,9 +333,10 @@ fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         });
     }
     ui.add_space(6.0);
+    stabilizer(app, ui);
     let Some(q) = picked else { return };
     leave_graphite(app, ui);
-    let tool = if q.smudge.is_some() { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
+    let tool = if q.smudge.is_some() || q.knife { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
     crate::tool_memory::select(app, tool);
     // Swap in this tool's own brush now, so the next frame can't overwrite what is set below.
     crate::paint_mouse::sync_tool_brush(app);
@@ -314,12 +345,24 @@ fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     brush.size = q.size;
     brush.smoothing.enabled = true;
     brush.smoothing.amount = q.smoothing;
+    brush.smoothing.mouse_curve = true;
+    brush.smoothing.catch_up_on_end = true;
     app.session.tools.brush_changed();
     if let Some((strength, bristles)) = q.smudge {
         app.ui.tool_options.strength = strength;
         app.ui.tool_options.bristles = bristles;
         // Impasto Mix would replace the paint smudge's streaks with its own marks.
         app.ui.tool_options.impasto_mode = "off".into();
+    }
+    if q.knife {
+        let o = &mut app.ui.tool_options;
+        o.impasto_mode = "knife".into();
+        o.strength = 80.0;
+        o.bristles = 0.0;
+        o.impasto_load = 75.0;
+        o.impasto_texture = 85.0;
+        o.impasto_variation = 10.0;
+        o.impasto_follow = true;
     }
 }
 

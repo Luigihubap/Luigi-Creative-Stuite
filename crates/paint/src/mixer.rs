@@ -408,6 +408,18 @@ pub fn apply_mixer_dab_region_h(
             let pv = pickup.as_ref().map_or(0.0, |v| v[c]);
             paint[c] = (rv * wr + pv * wp) / total;
         }
+        // Acrylic: the loaded and picked-up colours mix like pigments, once per dab. Integer RGB
+        // only: the pigment maths would clip 32-bit values. The plain Mixer Brush keeps its average.
+        if m.acrylic.enabled
+            && wr > 0.0
+            && wp > 0.0
+            && nc == 3
+            && fmt.mode == labsgraphics_color::ColorMode::Rgb
+            && matches!(fmt.sample, labsgraphics_color::SampleType::U8 | labsgraphics_color::SampleType::U16)
+            && let (Some(r), Some(p)) = (res.as_deref(), pickup.as_deref())
+        {
+            paint[..3].copy_from_slice(&crate::impasto::mix_paint([r[0], r[1], r[2]], [p[0], p[1], p[2]], wp / total));
+        }
         let dep = total.min(1.0) * flow;
         let mut local = vec![0.0; n];
         let mut mixed = vec![0.0; n];

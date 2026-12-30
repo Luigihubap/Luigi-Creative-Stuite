@@ -528,6 +528,10 @@ mod mixer_load_supply_tests;
 
 #[cfg(test)]
 mod smoothing_catch_up_default_tests;
+#[cfg(test)]
+mod mouse_curve_tests;
+#[cfg(test)]
+mod pigment_mix_tests;
 
 #[cfg(test)]
 mod brush_spacing_elliptic_tip_tests;

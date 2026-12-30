@@ -149,6 +149,23 @@ fn is_warm(h: f32) -> bool {
     !(70.0..=330.0).contains(&h)
 }
 
+/// Chroma (largest channel minus smallest) from which both colours mix fully as pigments.
+const FULL_PIGMENT_CHROMA: f32 = 0.5;
+
+/// [`mix_pigment`] in proportion to how colourful the weaker of the two colours is. White, black
+/// and grey have no chroma, so tints and shades stay a plain average (white keeps its power to
+/// lighten); two strong colours mix like paint.
+pub fn mix_paint(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    let t = t.clamp(0.0, 1.0);
+    let chroma = |c: [f32; 3]| c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]);
+    let strength = (chroma(a).min(chroma(b)) / FULL_PIGMENT_CHROMA).clamp(0.0, 1.0);
+    let pigment = mix_pigment(a, b, t);
+    std::array::from_fn(|c| {
+        let average = a[c] + (b[c] - a[c]) * t;
+        average + (pigment[c] - average) * strength
+    })
+}
+
 /// Mix `a` towards `b` by `t` like paint, not like light: a weighted geometric mean in linear
 /// light (colours subtract, so blue + yellow goes green and everything darkens a little), then the
 /// saturation is kept up and a near-neutral result takes the warmer parent's hue, so blue +
@@ -290,6 +307,8 @@ pub struct ImpastoState {
     pub params: ImpastoParams,
     pub chan: [[f32; 3]; 3],
     load: f32,
+    /// Thickness the knife has shaved off and not yet laid down again (summed over pixels).
+    pub ridge: f32,
     pub started: bool,
     pub dab_index: u32,
 }
@@ -300,7 +319,7 @@ impl ImpastoState {
     /// The load starts as the foreground colour at Color Load.
     pub fn new(params: ImpastoParams, fg: [f32; 3]) -> Self {
         let load = params.load.clamp(0.0, 1.0);
-        Self { params, chan: [fg; 3], load, started: false, dab_index: 0 }
+        Self { params, chan: [fg; 3], load, ridge: 0.0, started: false, dab_index: 0 }
     }
 
     pub fn load(&self) -> f32 {
@@ -400,6 +419,42 @@ pub fn height_target(mode: ImpastoMode, h: f32, t: f32, load: f32, cur: f32) -> 
     (body * profile + cur.clamp(0.0, 1.0) * carry).clamp(0.0, 1.0)
 }
 
+/// The blade's ridges at `u` px across the stroke: -0.5..0.5 of smooth grooves and crests. They
+/// depend only on the position across the blade, so they run along the direction of the stroke.
+pub fn knife_streak(u: f32, r: f32, seed: u32) -> f32 {
+    let cell = (r / 7.0).clamp(1.5, 8.0);
+    let at = u / cell;
+    let i = at.floor();
+    let f = at - i;
+    let (a, b) = (hash01(i as i32, 11, seed), hash01(i as i32 + 1, 11, seed));
+    a + (b - a) * f * f * (3.0 - 2.0 * f) - 0.5
+}
+
+/// The ridges as they land at canvas pixel `(x, y)`: the blade's two sizes of groove, stronger in
+/// some patches than others so the marks break up like dragged paint and not like ruled lines.
+pub fn knife_ridges(u: f32, r: f32, x: f32, y: f32, seed: u32) -> f32 {
+    let patch = 0.25 + 1.5 * grain(x, y, (r * 0.35).max(4.0), seed ^ 0x2B);
+    let fine = knife_streak(u * 2.7, r, seed ^ 0x9D) * (grain(x, y, 3.0, seed ^ 0x6F) + 0.2);
+    knife_streak(u, r, seed) * patch + fine * 0.6
+}
+
+/// The blade's coverage from the tip's `soft` coverage: soft paint leaves a feathered edge, thick
+/// paint (`body` 0..1, the Paint Thickness) a crisp one.
+pub fn knife_edge(soft: f32, body: f32) -> f32 {
+    let half = 0.32 - 0.24 * body.clamp(0.0, 1.0);
+    ((soft - (0.5 - half)) / (2.0 * half)).clamp(0.0, 1.0)
+}
+
+/// The share of the raised paint above the knife's own level that a pass leaves behind.
+const KNIFE_KEEP: f32 = 0.5;
+
+/// The knife's target over paint that was `before` thick when the stroke began: it fills what is
+/// lower than `lay`, and shaves what stands higher instead of wiping it off. Measuring from before
+/// the stroke keeps the many overlapping dabs of one pass from scraping it all away.
+pub fn knife_scrape(lay: f32, before: f32) -> f32 {
+    lay + (before.clamp(0.0, 1.0) - lay).max(0.0) * KNIFE_KEEP
+}
+
 /// Side of the tiles a stroke's thickness working copy is kept in.
 const HEIGHT_TILE: i32 = 64;
 
@@ -419,6 +474,8 @@ pub struct HeightStroke {
 #[derive(Debug, Clone)]
 struct HeightTile {
     data: std::sync::Arc<Vec<f32>>,
+    /// The values as the tile was before the stroke (shared until the first write).
+    before: std::sync::Arc<Vec<f32>>,
     changed: bool,
 }
 
@@ -450,7 +507,8 @@ impl HeightStroke {
                 b.read_region_into(Self::tile_rect(key.0, key.1), &mut data);
             }
             data.resize((HEIGHT_TILE * HEIGHT_TILE) as usize, 0.0);
-            self.tiles.insert(key, HeightTile { data: std::sync::Arc::new(data), changed: true });
+            let data = std::sync::Arc::new(data);
+            self.tiles.insert(key, HeightTile { before: data.clone(), data, changed: true });
         }
         (key, at)
     }
@@ -459,6 +517,12 @@ impl HeightStroke {
     pub fn get(&mut self, x: i32, y: i32) -> f32 {
         let (k, i) = self.tile(x, y);
         self.tiles.get(&k).and_then(|t| t.data.get(i)).copied().unwrap_or(0.0)
+    }
+
+    /// Thickness at a pixel before this stroke.
+    pub fn before(&mut self, x: i32, y: i32) -> f32 {
+        let (k, i) = self.tile(x, y);
+        self.tiles.get(&k).and_then(|t| t.before.get(i)).copied().unwrap_or(0.0)
     }
 
     pub fn set(&mut self, x: i32, y: i32, v: f32) {

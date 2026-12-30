@@ -182,7 +182,13 @@ pub(crate) fn translate_layer_wrapped(doc: &Document, l: &mut Layer, dx: i32, dy
         m.surface = move_px(&m.surface, mask_wrap);
     }
     match &mut l.content {
-        LayerContent::Raster(s) => *s = move_px(s, wrap),
+        LayerContent::Raster(s) => {
+            *s = move_px(s, wrap);
+            // Paint thickness stays under its colour.
+            if let Some(height) = &mut l.paint_height {
+                *height = move_px(height, wrap);
+            }
+        }
         LayerContent::Text(t) => {
             t.transform = labsgraphics_geom::Affine::translate(dx as f64, dy as f64).mul(&t.transform);
             // A whole-pixel move shifts the rendered text and its PSD position as they are.

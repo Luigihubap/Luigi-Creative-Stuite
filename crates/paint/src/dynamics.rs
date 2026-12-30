@@ -237,6 +237,50 @@ impl Smoother {
     }
 }
 
+/// Longest straight piece of a mouse curve, in pixels, and the most pieces per input segment.
+const CURVE_STEP_PX: f64 = 2.0;
+const MAX_CURVE_STEPS: f64 = 64.0;
+
+/// Turns a polyline into quadratic curves through the midpoints of its segments, one input point at
+/// a time. It trails by half a segment until [`MouseCurve::finish`].
+#[derive(Clone, Debug, Default)]
+struct MouseCurve {
+    /// The last input point (the next curve's control) and where the curve has got to.
+    last: Option<(StrokePoint, StrokePoint)>,
+}
+
+impl MouseCurve {
+    fn push(&mut self, p: StrokePoint, out: &mut Vec<StrokePoint>) {
+        let Some((control, start)) = self.last else {
+            self.last = Some((p, p));
+            out.push(p);
+            return;
+        };
+        let end = lerp_pt(&control, &p, 0.5);
+        let len = (control.x - start.x).hypot(control.y - start.y) + (end.x - control.x).hypot(end.y - control.y);
+        let steps = (len / CURVE_STEP_PX).ceil().clamp(1.0, MAX_CURVE_STEPS) as usize;
+        for i in 1..=steps {
+            let t = i as f64 / steps as f64;
+            out.push(lerp_pt(&lerp_pt(&start, &control, t), &lerp_pt(&control, &end, t), t));
+        }
+        self.last = Some((p, end));
+    }
+
+    /// Has the curve still to reach the last input point?
+    fn trailing(&self) -> bool {
+        self.last.is_some_and(|(control, at)| control.x != at.x || control.y != at.y)
+    }
+
+    fn finish(&mut self, out: &mut Vec<StrokePoint>) {
+        let trailing = self.trailing();
+        if let Some((control, _)) = self.last.take()
+            && trailing
+        {
+            out.push(control);
+        }
+    }
+}
+
 /// Smooth a whole point list with the brush's smoothing settings.
 pub fn smooth_points(cfg: &Smoothing, zoom: f32, pts: &[StrokePoint]) -> Vec<StrokePoint> {
     let mut s = Smoother::new(cfg, zoom);
@@ -866,6 +910,7 @@ pub struct DabGenerator {
     mouse_p: f32,
     /// This stroke came without pen pressure, so Mouse Bristles applies.
     from_mouse: bool,
+    mouse_curve: MouseCurve,
     clumps: Clumps,
 }
 
@@ -896,7 +941,8 @@ impl DabGenerator {
     /// Does the stroke change with time while the pointer is held still (airbrush Build-up, or
     /// smoothing still catching up)? The canvas then keeps feeding it the held point.
     pub fn wants_time(&self) -> bool {
-        self.walker.interval.is_some() || self.smoother.lagging()
+        let curve_behind = self.curves() && self.step_brush.smoothing.catch_up && self.mouse_curve.trailing();
+        self.walker.interval.is_some() || self.smoother.lagging() || curve_behind
     }
 
     /// See [`Smoother::string`].
@@ -925,6 +971,7 @@ impl DabGenerator {
             mouse_len: 0.0,
             mouse_p: 1.0,
             from_mouse: false,
+            mouse_curve: MouseCurve::default(),
             clumps: Clumps::default(),
         }
     }
@@ -963,7 +1010,16 @@ impl DabGenerator {
                 p.pressure = self.mouse_pressure_for(&p);
                 p.pressure_present = true;
             }
-            self.smoother.push(p, &mut sm);
+            // The curve comes first: the stabilizer then follows the rounded path.
+            if self.curves() {
+                let mut curved = Vec::new();
+                self.mouse_curve.push(p, &mut curved);
+                for c in curved {
+                    self.smoother.push(c, &mut sm);
+                }
+            } else {
+                self.smoother.push(p, &mut sm);
+            }
         }
         self.walk(&sm, dabs, dual);
         self.split_bristles(dabs, start);
@@ -974,6 +1030,13 @@ impl DabGenerator {
     pub fn finish(&mut self, dabs: &mut Vec<Dab>, dual: &mut Vec<Dab>) {
         let start = dabs.len();
         let mut sm = Vec::new();
+        if self.curves() {
+            let mut curved = Vec::new();
+            self.mouse_curve.finish(&mut curved);
+            for c in curved {
+                self.smoother.push(c, &mut sm);
+            }
+        }
         self.smoother.finish(&mut sm);
         self.walk(&sm, dabs, dual);
         self.walker.finish(&mut |s| self.builder.build_step(s, dabs));
@@ -981,6 +1044,12 @@ impl DabGenerator {
             w.finish(&mut |s| db.build(&s, dual));
         }
         self.split_bristles(dabs, start);
+    }
+
+    /// Is this stroke's path curved? Only a mouse's, and only when the brush asks for it.
+    fn curves(&self) -> bool {
+        let s = &self.step_brush.smoothing;
+        self.from_mouse && s.enabled && s.amount > 0.0 && s.mouse_curve
     }
 
     fn split_bristles(&mut self, dabs: &mut Vec<Dab>, start: usize) {

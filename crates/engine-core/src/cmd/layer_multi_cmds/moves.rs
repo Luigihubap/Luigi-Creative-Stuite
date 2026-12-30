@@ -380,7 +380,12 @@ fn shift_shown(doc: &Document, l: &mut Layer, dx: i32, dy: i32, wrap: Option<lab
         };
     }
     match &mut l.content {
-        LayerContent::Raster(s) => *s = move_surface(s, dx, dy, wrap),
+        LayerContent::Raster(s) => {
+            *s = move_surface(s, dx, dy, wrap);
+            if let Some(height) = &mut l.paint_height {
+                *height = move_surface(height, dx, dy, wrap);
+            }
+        }
         LayerContent::Text(t) => {
             t.transform = a.mul(&t.transform);
             if let Some(c) = &mut t.cache {
