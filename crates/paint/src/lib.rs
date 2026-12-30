@@ -528,6 +528,7 @@ mod mixer_load_supply_tests;
 
 #[cfg(test)]
 mod smoothing_catch_up_default_tests;
+pub mod art_finish;
 #[cfg(test)]
 mod mouse_curve_tests;
 #[cfg(test)]

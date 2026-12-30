@@ -93,20 +93,12 @@ pub(super) fn apply(app: &mut LabsGraphicsApp, ctx: &egui::Context, out: Documen
                 let _ = crate::jobs_ui::cancel(app, job);
             }
             DocumentTabsEvent::Reordered { documents, before, .. } => reorder(app, ctx, &documents, before),
-            // A tab dropped on the canvas splits it in two, to paint beside a reference: the dragged picture
-            // goes to the half it was dropped on.
+            // A tab dropped near the left or right side of the canvas splits it in two, to paint beside a reference.
             DocumentTabsEvent::TornOff { documents, at, .. } if splits_at(app.last_canvas_rect, at, app.session.documents().len()) => {
                 if let Some(DocTab::Doc(id)) = documents.first()
                     && let Some(i) = document_index(app, *id)
                 {
-                    let right = at.x > app.last_canvas_rect.center().x;
-                    let to = if right { app.session.documents().len() - 1 } else { 0 };
-                    if to != i {
-                        run(app, ctx, "document.move", json!({"document": i, "to": to}));
-                    }
-                    if let Some(now) = document_index(app, *id) {
-                        app.session.set_active(now);
-                    }
+                    app.session.set_active(i);
                     run(app, ctx, "window.arrange.twoUpVertical", json!({}));
                 }
             }
@@ -311,20 +303,20 @@ mod file_info_copyright_title_tests;
 #[path = "tab_indexed_bitmap_label_tests.rs"]
 mod tab_indexed_bitmap_label_tests;
 
-/// Whether a tab released at `at` is on the document area, with a second document to sit beside.
+/// Whether a tab released at `at` is in a side quarter of the document area, with a second document to sit beside.
 fn splits_at(area: egui::Rect, at: Pos2, documents: usize) -> bool {
-    documents >= 2 && area.contains(at)
+    documents >= 2 && area.contains(at) && (at.x - area.center().x).abs() > area.width() * 0.25
 }
 
 #[cfg(test)]
 mod split_drop_tests {
     use super::*;
     #[test]
-    fn only_a_drop_on_the_canvas_with_two_documents_splits() {
+    fn only_a_drop_at_a_side_with_two_documents_splits() {
         let area = egui::Rect::from_min_size(egui::pos2(100.0, 100.0), egui::vec2(800.0, 600.0));
         assert!(splits_at(area, egui::pos2(850.0, 400.0), 2));
         assert!(splits_at(area, egui::pos2(150.0, 400.0), 3));
-        assert!(splits_at(area, egui::pos2(500.0, 400.0), 2));
+        assert!(!splits_at(area, egui::pos2(500.0, 400.0), 2));
         assert!(!splits_at(area, egui::pos2(850.0, 400.0), 1));
         assert!(!splits_at(area, egui::pos2(950.0, 400.0), 2));
     }

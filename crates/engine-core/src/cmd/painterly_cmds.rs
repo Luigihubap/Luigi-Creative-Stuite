@@ -349,6 +349,6 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![CommandSpec { id: APPLY, label: "Painterly Finish", menu: &[], shortcut: None,
-        params: r#"{"look":0..5,"size":0..1?,"detail":0..1?,"bristle":0..1?,"colour":0..1?,"accents":0..1?,"thickness":0..1?,"canvas":0..1?,"smooth":0..1?,"speckle":0..1?,"warmth":0..1?,"gloss":0..1?,"loose":0..1?,"depth":0..1?,"knife":0..1?,"seed":int?,"brushIn":bool=false (hide behind a mask to paint in by hand)}"#,
+        params: r#"{"look":0..2,"size":0..1?,"detail":0..1?,"bristle":0..1?,"colour":0..1?,"accents":0..1?,"thickness":0..1?,"canvas":0..1?,"seed":int?,"brushIn":bool=false (hide behind a mask to paint in by hand)}"#,
         enabled: |s| s.active().map(|_| ()).ok_or_else(|| "no document open".into()), run: apply, journal: true }]
 }

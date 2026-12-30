@@ -712,20 +712,7 @@ pub(crate) fn run(app: &mut LabsGraphicsApp, ui: &egui::Ui, host: CanvasHost, ou
     tools.zoom.options = navigation;
     tools.zoom.options.scrubby_zoom = app.ui.tool_options.zoom_scrubby;
     let smart = super::snap_ui::smart_guide_color(app);
-    // Luigi Art, zoomed in (part of the picture is out of view): a plain right drag pans, and a plain right click
-    // still opens the menu. With Alt, Shift, Ctrl or Cmd held the right button keeps its usual job.
-    let right = ui.input(|i| {
-        let button = egui::PointerButton::Secondary;
-        (i.pointer.button_pressed(button) || i.pointer.button_down(button)) && i.modifiers.is_none()
-    });
-    let zoomed_in = out.space.as_ref().zip(app.session.documents().get(host.idx)).is_some_and(|(space, state)| {
-        let (a, b) = (space.view.to_doc(space.view.rect.min), space.view.to_doc(space.view.rect.max));
-        (b.x - a.x).abs() < f64::from(state.doc.size.width) || (b.y - a.y).abs() < f64::from(state.doc.size.height)
-    });
-    let pans = right && zoomed_in && document_display::art_workspace(app);
-    let mut response = with_rig(app, &ctx, host, &mut tools, primary, shown, |selected, tool_host| {
-        tool_host.smart_guide_color(smart).navigates(pans).run(ui, out, selected)
-    });
+    let mut response = with_rig(app, &ctx, host, &mut tools, primary, shown, |selected, tool_host| tool_host.smart_guide_color(smart).run(ui, out, selected));
     // The autoscroll moves the view the pass ended with; the caller copies the response's view into its own.
     if let (Some(scroll), Some(space)) = (response.scroll, out.space.as_ref()) {
         let size = app.session.documents().get(host.idx).map(|state| Size::new(f64::from(state.doc.size.width), f64::from(state.doc.size.height)));

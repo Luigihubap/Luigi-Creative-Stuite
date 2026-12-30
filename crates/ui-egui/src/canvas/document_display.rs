@@ -142,17 +142,11 @@ pub(crate) fn view_follows_pointer(app: &LabsGraphicsApp) -> bool {
     crate::crop_ui::moves_view(app)
 }
 
-/// Whether the Luigi Art workspace is the one showing: its mouse behaviour (wheel zooms, right drag
-/// pans) applies there only.
-pub(crate) fn art_workspace(app: &LabsGraphicsApp) -> bool {
-    app.workspaces.set.current == "pixelArt"
-}
-
 /// The user's navigation choices from Preferences (General, Tools, Enhanced Controls).
 pub(crate) fn navigation(app: &LabsGraphicsApp) -> NavigationOptions {
     let p = app.session.prefs();
     let mut options = NavigationOptions::default();
-    options.wheel = if p.general.zoom_with_scroll_wheel || art_workspace(app) { WheelScheme::Zoom } else { WheelScheme::Scroll };
+    options.wheel = if p.general.zoom_with_scroll_wheel { WheelScheme::Zoom } else { WheelScheme::Scroll };
     options.animated_zoom = p.general.animated_zoom;
     options.zoom_clicked_point_to_center = p.tools.zoom_clicked_point_to_center;
     options.flick_panning = p.tools.enable_flick_panning;

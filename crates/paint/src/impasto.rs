@@ -356,6 +356,13 @@ impl ImpastoState {
                 _ => fg,
             };
             self.chan[c] = self.varied(base, c as u32, 0.6);
+            // A knife below half Color Load starts with what is under it (all of it at 0).
+            if self.params.mode == ImpastoMode::Knife
+                && let Some(u) = under[1].or(under[0]).or(under[2])
+            {
+                let blend = ((0.5 - self.params.load) * 2.0).clamp(0.0, 1.0);
+                self.chan[c] = std::array::from_fn(|k| self.chan[c][k] + (u[k] - self.chan[c][k]) * blend);
+            }
         }
         self.started = true;
     }
@@ -422,7 +429,7 @@ pub fn height_target(mode: ImpastoMode, h: f32, t: f32, load: f32, cur: f32) -> 
 /// The blade's ridges at `u` px across the stroke: -0.5..0.5 of smooth grooves and crests. They
 /// depend only on the position across the blade, so they run along the direction of the stroke.
 pub fn knife_streak(u: f32, r: f32, seed: u32) -> f32 {
-    let cell = (r / 7.0).clamp(1.5, 8.0);
+    let cell = (r / 7.0).clamp(1.5, 40.0);
     let at = u / cell;
     let i = at.floor();
     let f = at - i;
@@ -430,12 +437,16 @@ pub fn knife_streak(u: f32, r: f32, seed: u32) -> f32 {
     a + (b - a) * f * f * (3.0 - 2.0 * f) - 0.5
 }
 
-/// The ridges as they land at canvas pixel `(x, y)`: the blade's two sizes of groove, stronger in
-/// some patches than others so the marks break up like dragged paint and not like ruled lines.
+/// The blade's marks at canvas pixel `(x, y)`: mostly flat paint, with a few broad-spaced sharp
+/// crests and shallower grooves that swell and fade along the stroke.
 pub fn knife_ridges(u: f32, r: f32, x: f32, y: f32, seed: u32) -> f32 {
-    let patch = 0.25 + 1.5 * grain(x, y, (r * 0.35).max(4.0), seed ^ 0x2B);
-    let fine = knife_streak(u * 2.7, r, seed ^ 0x9D) * (grain(x, y, 3.0, seed ^ 0x6F) + 0.2);
-    knife_streak(u, r, seed) * patch + fine * 0.6
+    // Wider cells than the bristle-like `knife_streak` default, so a big blade isn't combed.
+    let n = knife_streak(u, r * 2.2, seed) + 0.5 + (grain(x, y, 6.0, seed ^ 0x6F) - 0.5) * 0.3
+        + knife_streak(u * 2.3, r * 2.2, seed ^ 0x9D) * (grain(x, y, 9.0, seed ^ 0x51) * 0.5);
+    let crest = ((n - 0.6) / 0.22).clamp(0.0, 1.0);
+    let groove = ((0.34 - n) / 0.34).clamp(0.0, 1.0);
+    let patch = 0.4 + 1.2 * grain(x, y, (r * 0.45).max(6.0), seed ^ 0x2B);
+    (0.55 * crest * crest - 0.3 * groove) * patch
 }
 
 /// The blade's coverage from the tip's `soft` coverage: soft paint leaves a feathered edge, thick

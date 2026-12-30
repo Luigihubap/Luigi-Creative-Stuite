@@ -849,6 +849,7 @@ fn pct(p: &Value, k: &str, d: f32) -> f32 {
 pub mod mixer_live;
 mod acrylic_auto;
 mod graphite_auto;
+mod art_finish;
 fn mixer_brush(s: &mut Session, p: &Value) -> Result<Value> {
     mixer_live::run(s, p)
 }
@@ -1512,6 +1513,14 @@ pub fn specs() -> Vec<CommandSpec> {
             r##"{"layer":id? (the reference raster layer; default the active one),"detail":0..1=0.55 (0 only the big contours .. 1 eyes, lips, braids),"edgeSensitivity":0..1=0.5,"lineDarkness":0..1=0.65,"lineThickness":0..1=0.45,"construction":0..1=0.5 (faint block-in lines and overshoots),"seed":u64=1,"maxStrokes":1..200000=80000,"name":string="Graphite Sketch","hideReference":bool=false,"graphite":{"grade":"H"|"HB"|"2B"|"4B"|"6B"|"8B","texture":"smooth"|"natural"|"rough","grain":0..1,"grainSize":0..1,"variation":0..1,"opacity":0..1}? (overrides the brush's Graphite options)} → {"layer":id (the new sketch layer),"damage":[x,y,w,h],"strokes":n,"chains":n,"construction":n} (draws ONLY pencil outlines and construction marks on a new transparent layer above the reference, inside the selection if any, as one history step; the reference is never changed; the lines are ordinary pixels you can erase, correct and redraw; no shading, tone or colour is added; deterministic for its seed; at most 25 megapixels)"##,
             has_paintable,
             graphite_auto::run,
+            true
+        ),
+        spec!(
+            "paint.artFinish",
+            "Oil Skin Finish",
+            r##"{"strength":0..1=1,"detail":0..1=0.6,"smoothness":0..1=0.65,"vibrance":0..1=0.65,"warmth":0..1=0.5,"shine":0..1=0.6,"grain":0..1=0} → {"layer":id,"damage":[x,y,w,h]} (a painterly finish of the visible picture on a NEW layer above everything, inside the selection if any, as one history step)"##,
+            has_paintable,
+            art_finish::run,
             true
         ),
         spec!(

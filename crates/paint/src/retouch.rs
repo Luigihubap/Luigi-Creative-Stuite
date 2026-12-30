@@ -683,14 +683,24 @@ impl Smudge {
                     (ImpastoMode::Knife, None) => ((cov0 - 0.3) / 0.4).clamp(0.0, 1.0),
                     _ => cov0,
                 };
-                let mut h = tip_height(mode, u, v, r, xf, yf, seed);
+                // The blade is smooth steel: flat paint, plus its own crests and grooves.
+                let mut h = if blade { 0.55 } else { tip_height(mode, u, v, r, xf, yf, seed) };
+                if blade && u.abs() > 0.82 * r {
+                    h = 0.72;
+                }
                 if mode == ImpastoMode::Knife
                     && let Some(t) = body
                 {
                     // Thick paint holds the blade's ridges; soft paint levels out.
                     h = (h + crate::impasto::knife_ridges(u, r, xf, yf, seed) * 0.7 * t).clamp(0.0, 1.0);
                 }
-                let w = (cov * strength * tip_density(mode, h, tex) * (0.25 + 0.75 * load)).clamp(0.0, 1.0);
+                let w = if blade {
+                    // A blade lays solid paint, so even the ends of a mark, which only a few dabs
+                    // reach, cover what is under them.
+                    (cov * (strength * 1.6).min(1.0) * (0.8 + 0.2 * load)).clamp(0.0, 1.0)
+                } else {
+                    (cov * strength * tip_density(mode, h, tex) * (0.25 + 0.75 * load)).clamp(0.0, 1.0)
+                };
                 if w <= 0.0 {
                     continue;
                 }
@@ -745,7 +755,9 @@ impl Smudge {
         st.decay(dep / count.max(1) as f32 * if blade { 0.2 } else { 1.0 });
         // A knife drags soft paint along far more readily than thick paint.
         let drag = match (mode, body) {
-            (ImpastoMode::Knife, Some(t)) => 0.04 + 0.4 * (1.0 - t) * (1.0 - t),
+            // Below half Color Load the knife turns into a blender: it takes up what it crosses
+            // and drags it along, down to no paint of its own at 0.
+            (ImpastoMode::Knife, Some(t)) => 0.04 + 0.4 * (1.0 - t) * (1.0 - t) + 3.0 * ((0.5 - st.params.load) * 2.0).clamp(0.0, 1.0),
             _ => 1.0,
         };
         st.carry(sampled, drag);
@@ -1286,6 +1298,25 @@ mod tests {
         };
         let (soft, thick) = (relief(0.15), relief(0.9));
         assert!(soft > 0.0 && thick > soft * 3.0, "soft {soft} thick {thick}");
+    }
+
+    /// With no Color Load the knife lays none of its own colour; it drags one paint into the next.
+    #[test]
+    fn a_knife_with_no_color_load_blends_what_it_crosses() {
+        use crate::impasto::{HeightStroke, ImpastoMode::Knife};
+        use std::sync::{Arc, Mutex};
+        let store = Arc::new(Mutex::new(HeightStroke::new(0.6)));
+        let mut s = Surface::new(PixelFormat::RGBA8);
+        s.fill_rect(Rect::new(0, 0, 90, 50), &[0.0, 0.0, 1.0, 1.0]);
+        s.fill_rect(Rect::new(90, 0, 200, 50), &[1.0, 1.0, 0.0, 1.0]);
+        let st = stroke(&[(20.0, 25.0), (180.0, 25.0)], 20.0, 0.8);
+        let mut params = impasto_params(Knife, 3);
+        params.load = 0.0;
+        let mut sm = Smudge::new(0.8, None, 20.0).with_alpha(Some(3)).with_impasto_if(true, params, [1.0, 0.0, 0.0]).with_paint_height(store);
+        apply_dab_stroke(&mut s, &st, None, false, 0, |w, fp| sm.dab(w, fp)).unwrap();
+        let c = s.rgba(96, 25);
+        assert!(c[2] > 0.15, "blue is dragged into the yellow: {c:?}");
+        assert!(s.rgba(40, 25)[0] < 0.1, "none of the knife's own red: {:?}", s.rgba(40, 25));
     }
 
     /// Stage 1 behaviour is unchanged when no thickness store is attached.

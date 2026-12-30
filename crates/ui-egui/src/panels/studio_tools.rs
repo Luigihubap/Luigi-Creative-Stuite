@@ -3,6 +3,7 @@
 
 use super::LabsGraphicsApp;
 use labsgraphics_paint as paint;
+use labsgraphics_paint::art_finish::{Look, art_finish_with};
 
 pub(crate) fn panel(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     // Scrolls when the dock gives it less room than it needs, so the tools and sliders are always reachable.
@@ -30,8 +31,16 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         const TOOLS: [(&str, &str, crate::state::Tool); 11] = [
             ("Pencil", "Pencil Tool", crate::state::Tool::Pencil),
             ("Brush", "Brush Tool", crate::state::Tool::Brush),
-            ("Acrylic", "Acrylic Blend Brush — paints while picking up and mixing colours from the canvas, with bristle streaks, canvas tooth, drying and paint thickness (Mixer Brush engine, Acrylic on). Options and Automatic Acrylic Painting are below.", crate::state::Tool::MixerBrush),
-            ("Graphite", "Graphite Pencil — real graphite on paper: H to 8B grades, organic paper tooth, pressure and tilt, build-up, hatching. Manual Sketch, Automatic Sketch from a photograph and manual shading controls are below (Mixer Brush engine, Graphite on).", crate::state::Tool::MixerBrush),
+            (
+                "Acrylic",
+                "Acrylic Blend Brush — paints while picking up and mixing colours from the canvas, with bristle streaks, canvas tooth, drying and paint thickness (Mixer Brush engine, Acrylic on). Options and Automatic Acrylic Painting are below.",
+                crate::state::Tool::MixerBrush,
+            ),
+            (
+                "Graphite",
+                "Graphite Pencil — real graphite on paper: H to 8B grades, organic paper tooth, pressure and tilt, build-up, hatching. Manual Sketch, Automatic Sketch from a photograph and manual shading controls are below (Mixer Brush engine, Graphite on).",
+                crate::state::Tool::MixerBrush,
+            ),
             ("Smudge", "Smudge Tool (use Bristles in its options for streaky brush marks)", crate::state::Tool::Smudge),
             ("Blur", "Blur Tool", crate::state::Tool::Blur),
             ("Eraser", "Eraser Tool", crate::state::Tool::Eraser),
@@ -240,7 +249,7 @@ const QUICK_BRUSHES: [QuickBrush; 9] = [
     QuickBrush {
         label: "Palette Knife",
         preset: "Palette Knife",
-        hover: "Spreads, scrapes and raises thick paint. Paint Thickness in the options bar sets soft to thick",
+        hover: "Spreads, scrapes and raises thick paint. Paint Settings in the options bar sets the thickness, soft to thick",
         size: 55.0,
         smoothing: 0.15,
         smudge: None,
@@ -284,8 +293,146 @@ fn shelf_button(ui: &mut egui::Ui, q: &QuickBrush, index: usize, width: f32, on:
         let bend = if index == 3 || index == 8 { 0.0 } else { 2.0 };
         painter.line_segment([egui::pos2(start, y + bend), egui::pos2(end, y - bend)], egui::Stroke::new(thick, color));
     }
-    painter.text(egui::pos2(rect.center().x, rect.bottom() - 11.0), egui::Align2::CENTER_CENTER, q.label, egui::FontId::proportional(11.5), visuals.text_color());
+    painter.text(
+        egui::pos2(rect.center().x, rect.bottom() - 11.0),
+        egui::Align2::CENTER_CENTER,
+        q.label,
+        egui::FontId::proportional(11.5),
+        visuals.text_color(),
+    );
     response
+}
+
+/// Longest side of the Oil Skin Finish preview, in pixels.
+const PREVIEW_SIDE: usize = 480;
+
+/// The open Oil Skin Finish window.
+#[derive(Clone)]
+struct FinishDialog {
+    look: Look,
+    /// A small copy of the picture for the preview.
+    source: std::sync::Arc<Vec<[f32; 4]>>,
+    size: [usize; 2],
+    /// The preview, and the settings it was made with.
+    shown: Option<(Look, bool, egui::TextureHandle)>,
+    before: bool,
+}
+
+/// The visible picture (the selected area, if any), scaled down for the preview.
+fn preview_source(app: &LabsGraphicsApp) -> Option<(Vec<[f32; 4]>, [usize; 2])> {
+    let doc = &app.session.active()?.doc;
+    let mut bounds = labsgraphics_doc::Rect::new(0, 0, doc.size.width as i32, doc.size.height as i32);
+    if let Some(sel) = &doc.selection {
+        bounds = bounds.intersect(&sel.content_bounds());
+    }
+    let (w, h) = (bounds.width() as usize, bounds.height() as usize);
+    if bounds.is_empty() || w.saturating_mul(h) > 25_000_000 {
+        return None;
+    }
+    let full = labsgraphics_compose::render(doc, bounds);
+    let scale = (PREVIEW_SIDE as f32 / w.max(h) as f32).min(1.0);
+    let [sw, sh] = [w, h].map(|v| ((v as f32 * scale) as usize).max(1));
+    let mut small = Vec::with_capacity(sw * sh);
+    for y in 0..sh {
+        for x in 0..sw {
+            // Average the block of source pixels, weighted by alpha.
+            let (mut sum, mut n) = ([0.0f32; 4], 0.0f32);
+            for yy in y * h / sh..((y + 1) * h / sh).max(y * h / sh + 1) {
+                for xx in x * w / sw..((x + 1) * w / sw).max(x * w / sw + 1) {
+                    let p = full.px.get(yy * w + xx).copied().unwrap_or_default();
+                    sum = [sum[0] + p[0] * p[3], sum[1] + p[1] * p[3], sum[2] + p[2] * p[3], sum[3] + p[3]];
+                    n += 1.0;
+                }
+            }
+            let a = sum[3].max(1e-6);
+            small.push([sum[0] / a, sum[1] / a, sum[2] / a, sum[3] / n]);
+        }
+    }
+    Some((small, [sw, sh]))
+}
+
+/// The Oil Skin Finish button and its window: sliders, a live preview, then OK or Cancel.
+fn finish_button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+    let id = egui::Id::new("oil_skin_finish_dialog");
+    if ui
+        .add_enabled(app.session.active().is_some(), egui::Button::new("Oil Skin Finish…"))
+        .on_hover_text("Opens the oil finish settings with a preview. Nothing changes until you press OK.")
+        .clicked()
+    {
+        match preview_source(app) {
+            Some((source, size)) => {
+                let open = FinishDialog { look: Look::default(), source: source.into(), size, shown: None, before: false };
+                ui.data_mut(|d| d.insert_temp(id, open));
+            }
+            None => app.ui.status = "Oil Skin Finish handles up to 25 megapixels; select a smaller area".into(),
+        }
+    }
+    ui.add_space(6.0);
+    let Some(mut open) = ui.data(|d| d.get_temp::<FinishDialog>(id)) else { return };
+
+    let (mut ok, mut cancel) = (false, false);
+    let ctx = ui.ctx().clone();
+    let screen = ctx.content_rect().size();
+    let modal = egui::Modal::new(id).show(&ctx, |ui| {
+        ui.heading("Oil Skin Finish");
+        let stale = open.shown.as_ref().is_none_or(|(look, before, _)| *look != open.look || *before != open.before);
+        if stale {
+            let [w, h] = open.size;
+            let done = if open.before { open.source.to_vec() } else { art_finish_with(&open.source, w, h, open.look) };
+            let bytes: Vec<u8> = done.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
+            let image = egui::ColorImage::from_rgba_unmultiplied(open.size, &bytes);
+            let texture = ui.ctx().load_texture("oil_finish_preview", image, egui::TextureOptions::LINEAR);
+            open.shown = Some((open.look, open.before, texture));
+        }
+        // Side by side on a wide screen, stacked on a narrow one.
+        let wide = screen.x > 700.0;
+        let room = if wide { egui::vec2(screen.x - 380.0, screen.y - 140.0) } else { egui::vec2(screen.x - 48.0, screen.y * 0.4) };
+        let layout = if wide { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
+        ui.with_layout(layout, |ui| {
+            if let Some((_, _, t)) = &open.shown {
+                let s = t.size_vec2();
+                let fit = (room.x.min(640.0) / s.x).min(room.y.min(640.0) / s.y).max(0.1);
+                ui.image((t.id(), s * fit));
+            }
+            ui.vertical(|ui| {
+                egui::ScrollArea::vertical().max_height((screen.y - 180.0).max(200.0)).show(ui, |ui| {
+                    let look = &mut open.look;
+                    percent(ui, &mut look.strength, "Finish Strength", "How strong the whole finish is");
+                    percent(ui, &mut look.detail, "Details", "Higher brings out eyes, lashes, lips and jewellery");
+                    percent(ui, &mut look.smoothness, "Smoothness", "Higher blends the paint more softly");
+                    percent(ui, &mut look.vibrance, "Vibrance", "How rich the colours are");
+                    percent(ui, &mut look.warmth, "Warmth", "50% is unchanged. Lower is cooler, higher is warmer");
+                    percent(ui, &mut look.shine, "Shine", "Glossy highlights");
+                    percent(ui, &mut look.grain, "Grain", "Canvas and brush texture. 0% is clean");
+                    ui.checkbox(&mut open.before, "Show before");
+                    if ui.button("Reset").clicked() {
+                        open.look = Look::default();
+                    }
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ok = ui.button("OK").clicked();
+                        cancel = ui.button("Cancel").clicked();
+                    });
+                });
+            });
+        });
+    });
+    if ok {
+        let l = open.look;
+        let params = serde_json::json!({
+            "strength": l.strength, "detail": l.detail, "smoothness": l.smoothness, "vibrance": l.vibrance,
+            "warmth": l.warmth, "shine": l.shine, "grain": l.grain,
+        });
+        match app.run("paint.artFinish", params) {
+            Ok(_) => app.ui.status = "Oil Skin Finish added as a new layer".into(),
+            Err(e) => app.ui.status = e,
+        }
+    }
+    if ok || cancel || modal.should_close() {
+        ui.data_mut(|d| d.remove::<FinishDialog>(id));
+    } else {
+        ui.data_mut(|d| d.insert_temp(id, open));
+    }
 }
 
 /// Steadying for the current tool's brush: how far it trails the pointer, and curved mouse strokes.
@@ -295,7 +442,8 @@ fn stabilizer(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     let mut curve = smoothing.mouse_curve;
     let before = (amount, curve);
     percent(ui, &mut amount, "Stabilizer", "Steadies a shaky hand. Higher is smoother but trails further behind the pointer");
-    ui.checkbox(&mut curve, "Curved mouse strokes").on_hover_text("Rounds the corners of a mouse stroke (needs Stabilizer above 0). Pen strokes are not curved");
+    ui.checkbox(&mut curve, "Curved mouse strokes")
+        .on_hover_text("Rounds the corners of a mouse stroke (needs Stabilizer above 0). Pen strokes are not curved");
     ui.add_space(6.0);
     if (amount, curve) == before {
         return;
@@ -334,6 +482,7 @@ fn quick_paint(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     }
     ui.add_space(6.0);
     stabilizer(app, ui);
+    finish_button(app, ui);
     let Some(q) = picked else { return };
     leave_graphite(app, ui);
     let tool = if q.smudge.is_some() || q.knife { crate::state::Tool::Smudge } else { crate::state::Tool::Brush };
@@ -448,7 +597,8 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     let mut auto_mode: bool = ui.data_mut(|d| d.get_temp(mode_id)).unwrap_or(false);
     ui.horizontal(|ui| {
         ui.selectable_value(&mut auto_mode, false, "Manual Sketch").on_hover_text("Draw and shade with the mouse or a graphics tablet");
-        ui.selectable_value(&mut auto_mode, true, "Automatic Sketch").on_hover_text("Generate a pencil outline from a photograph on a new layer. Outlines only: all shading stays yours");
+        ui.selectable_value(&mut auto_mode, true, "Automatic Sketch")
+            .on_hover_text("Generate a pencil outline from a photograph on a new layer. Outlines only: all shading stays yours");
     });
     ui.data_mut(|d| d.insert_temp(mode_id, auto_mode));
 
@@ -458,7 +608,8 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
         ui.label("Pencil grade");
         ui.horizontal_wrapped(|ui| {
             for grade in PencilGrade::ALL {
-                ui.selectable_value(&mut g.grade, grade, grade.label()).on_hover_text("Harder grades are lighter and show the paper; softer grades are darker and fill it");
+                ui.selectable_value(&mut g.grade, grade, grade.label())
+                    .on_hover_text("Harder grades are lighter and show the paper; softer grades are darker and fill it");
             }
         });
         ui.horizontal(|ui| {
@@ -489,11 +640,13 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             ui.selectable_value(&mut g.shading, ShadeStyle::Dense, "Dense").on_hover_text("Heavy graphite that fills the paper's tooth");
             ui.selectable_value(&mut g.shading, ShadeStyle::Hatch, "Hatch").on_hover_text("Parallel pencil lines");
             ui.selectable_value(&mut g.shading, ShadeStyle::CrossHatch, "Cross-hatch").on_hover_text("Two crossing sets of pencil lines");
-            ui.selectable_value(&mut g.shading, ShadeStyle::Blend, "Blend").on_hover_text("Blending stump: smooths and spreads the graphite already drawn, softening grain and streaks");
+            ui.selectable_value(&mut g.shading, ShadeStyle::Blend, "Blend")
+                .on_hover_text("Blending stump: smooths and spreads the graphite already drawn, softening grain and streaks");
         });
         percent(ui, &mut g.buildup, "Build-up", "How fast repeated strokes darken the graphite");
         if matches!(g.shading, ShadeStyle::Hatch | ShadeStyle::CrossHatch) {
-            ui.checkbox(&mut g.follow_stroke, "Hatch along the stroke").on_hover_text("On: lines follow the way you draw. Off: lines run at the fixed angle below");
+            ui.checkbox(&mut g.follow_stroke, "Hatch along the stroke")
+                .on_hover_text("On: lines follow the way you draw. Off: lines run at the fixed angle below");
             if !g.follow_stroke {
                 ui.add(egui::Slider::new(&mut g.hatch_angle, 0.0..=180.0).suffix("°").text("Hatch angle"));
             }
@@ -510,11 +663,19 @@ fn graphite_section(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             app.session.tools.brush.mixer.graphite = g;
             app.session.tools.brush_changed();
         }
-        ui.label(egui::RichText::new("Size and Blend are above. A graphics pen's pressure and tilt are used; with a mouse, pressure is simulated.").size(10.0).weak());
+        ui.label(
+            egui::RichText::new("Size and Blend are above. A graphics pen's pressure and tilt are used; with a mouse, pressure is simulated.")
+                .size(10.0)
+                .weak(),
+        );
     } else {
         let id = ui.id().with("graphite_auto_ui");
         let mut s: SketchUi = ui.data_mut(|d| d.get_temp(id)).unwrap_or_default();
-        ui.label(egui::RichText::new("Draws outlines only, on a new transparent layer above the active (reference) layer. Nothing is shaded or coloured.").size(10.0).weak());
+        ui.label(
+            egui::RichText::new("Draws outlines only, on a new transparent layer above the active (reference) layer. Nothing is shaded or coloured.")
+                .size(10.0)
+                .weak(),
+        );
         percent(ui, &mut s.detail, "Detail", "Low: only the big contours. High: eyes, lips, braids");
         percent(ui, &mut s.sensitivity, "Edge sensitivity", "How readily weak edges become lines");
         percent(ui, &mut s.darkness, "Line darkness", "How dark the pencil lines are");
