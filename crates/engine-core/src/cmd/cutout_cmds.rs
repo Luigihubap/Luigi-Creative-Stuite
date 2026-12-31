@@ -15,9 +15,21 @@ use crate::{EngineError, Result, Session};
 
 const CMD: &str = "layer.removeBackground";
 
-/// Edge refinement after Select Subject: a narrow smart radius and a little smoothing, so soft
-/// edges and hair get partial coverage instead of a hard cut.
-const REFINE: RefineParams = RefineParams { radius: 2.0, smart_radius: true, smooth: 10.0, feather: 0.5, contrast: 10.0, shift_edge: 0.0 };
+/// Edge refinement after Select Subject. The subject is found on a small working copy, so the
+/// band that is re-read at full size grows with the photo; the soft edge is then pulled in a
+/// little so no rim of the old background stays around the subject.
+fn refine_for(area: Rect) -> RefineParams {
+    let pixels = area.width() as f32 * area.height() as f32;
+    let scale = (pixels / subject::WORK_PX as f32).sqrt().max(1.0);
+    RefineParams {
+        radius: (scale * 1.6).clamp(2.0, 40.0),
+        smart_radius: true,
+        smooth: (10.0 + scale * 3.0).min(45.0),
+        feather: (scale * 0.12).clamp(0.5, 2.0),
+        contrast: 20.0,
+        shift_edge: -35.0,
+    }
+}
 
 /// Remove Background needs an unlocked pixel layer.
 fn check(doc: &Document, l: &Layer) -> std::result::Result<(), String> {
@@ -70,7 +82,7 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
             }
             if refine {
                 let refined = ctx.stage(0.6, 0.95, "Refining edge", |interrupt| {
-                    with_doc_sampler(doc, Some(id), sample_all, |smp, _| matting::refine_surface_with_interrupt(smp, &surface, area, &REFINE, None, interrupt))
+                    with_doc_sampler(doc, Some(id), sample_all, |smp, _| matting::refine_surface_with_interrupt(smp, &surface, area, &refine_for(area), None, interrupt))
                 });
                 surface = refined.map_err(|e| EngineError::Other(e.to_string()))?.unwrap_or(surface);
                 if ctx.cancelled() {
