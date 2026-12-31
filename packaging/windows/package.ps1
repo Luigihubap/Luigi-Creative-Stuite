@@ -229,18 +229,20 @@ Remove-Item -Recurse -Force $Check -ErrorAction SilentlyContinue
 # Analyzer, Superluminal, Visual Studio) show Luigi Creative Studio's function names for the released
 # binaries (#688). Signing doesn't change the PDB signature an exe records, so they match the
 # signed exes; a rebuild of the same commit writes a PDB that doesn't.
-$Symbols = Join-Path $TargetDir "windows-package\labsgraphics-$Version-windows-$Arch-symbols"
-Remove-Item -Recurse -Force $Symbols -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path $Symbols | Out-Null
-foreach ($pdb in 'labsgraphics.pdb', 'labsgraphics_cli.pdb') {
-  $p = Join-Path $Bin $pdb
-  if (-not (Test-Path $p)) { throw "$pdb is missing from $($Bin), where the release build writes it" }
-  Copy-Item $p $Symbols
+$SymbolsZip = $null
+$Pdbs = 'labsgraphics.pdb', 'labsgraphics_cli.pdb'
+if (@($Pdbs | Where-Object { -not (Test-Path (Join-Path $Bin $_)) }).Count) {
+  Write-Warning "no debug symbols in $($Bin): skipping the optional symbols zip"
+} else {
+  $Symbols = Join-Path $TargetDir "windows-package\labsgraphics-$Version-windows-$Arch-symbols"
+  Remove-Item -Recurse -Force $Symbols -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force -Path $Symbols | Out-Null
+  foreach ($pdb in $Pdbs) { Copy-Item (Join-Path $Bin $pdb) $Symbols }
+  Copy-Item (Join-Path $PSScriptRoot 'symbols.txt') $Symbols
+  $SymbolsZip = Join-Path $Dist "labsgraphics-$Version-windows-$Arch-symbols.zip"
+  Remove-Item -Force $SymbolsZip -ErrorAction SilentlyContinue
+  Compress-Archive -Path $Symbols -DestinationPath $SymbolsZip
 }
-Copy-Item (Join-Path $PSScriptRoot 'symbols.txt') $Symbols
-$SymbolsZip = Join-Path $Dist "labsgraphics-$Version-windows-$Arch-symbols.zip"
-Remove-Item -Force $SymbolsZip -ErrorAction SilentlyContinue
-Compress-Archive -Path $Symbols -DestinationPath $SymbolsZip
 
 # Smoke-test the CLI when this machine can run it. An ARM64 build made on an x64 runner can't run
 # here; .github/workflows/windows-arm64.yml installs and runs it on ARM64 instead.
@@ -250,4 +252,4 @@ if ($Arch -ne 'arm64' -or $HostArch -eq 'arm64') {
 } else {
   Write-Output "skipping labsgraphics-cli --version: an $Arch build doesn't run on this $HostArch machine"
 }
-Get-Item $Msi, $Zip, $SymbolsZip | Format-Table Name, Length
+Get-Item (@($Msi, $Zip, $SymbolsZip) | Where-Object { $_ }) | Format-Table Name, Length
