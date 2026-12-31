@@ -32,6 +32,8 @@ jobs:
 
       - name: Remember downloads between runs
         uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
 
       - name: Build the app
         run: cargo build --release -p labsgraphics -p labsgraphics-cli --target x86_64-pc-windows-msvc
