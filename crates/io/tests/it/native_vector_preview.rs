@@ -1,4 +1,4 @@
-//! Native embedded files stay native while Labs Graphics retains a source-bound display preview.
+//! Native embedded files stay native while Luigi Creative Studio retains a source-bound display preview.
 
 use std::sync::Arc;
 

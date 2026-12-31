@@ -95,7 +95,7 @@ impl LabsGraphicsApp {
         monitor_status::poll_frame(self, ctx, frame);
         // Control requests and persisted preferences can change the language in this frame.
         i18n::sync_context(ctx, &self.session.prefs().interface.language);
-        // The runtime's close path, which asks Labs Graphics when the window was asked to close.
+        // The runtime's close path, which asks Luigi Creative Studio when the window was asked to close.
         craft::ui::shell::embed::logic(ctx, || discard_ui::close_decision(self));
         // A component refused its input (a zoom field turning a Tab or Alt away, a dialog field):
         // the alert plays once per frame, whatever the number of refusals.

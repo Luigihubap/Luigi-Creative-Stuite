@@ -54,7 +54,7 @@ pub use read::{read_file, read_file_limited};
 pub use store::{ByteSource, DEFAULT_REVERIFY_BUDGET, PcraftWriter, SaveStats, read_entry};
 
 /// File extension of the native format.
-pub use craft_pcraft_format::EXTENSION;
+pub const EXTENSION: &str = "labs";
 
 #[derive(Debug, thiserror::Error)]
 pub enum FormatError {

@@ -97,6 +97,7 @@ mod ops;
 mod params;
 pub mod pattern_cmds;
 pub mod painterly_cmds;
+pub mod skin_smudge_cmds;
 pub mod painted_bg_cmds;
 pub mod pattern_fill_cmds;
 pub mod perspective_crop_cmds;

@@ -1,5 +1,5 @@
 //! GIMP XCF import. `craft-xcf` owns XCF parsing, decompression and pixel decoding; this module
-//! maps its neutral document representation into Labs Graphics's model.
+//! maps its neutral document representation into Luigi Creative Studio's model.
 
 #[cfg(test)]
 mod tests;
@@ -339,14 +339,14 @@ pub(crate) fn import(name: &str, bytes: &[u8], ctl: &Interrupt<'_>) -> Result<Im
     }
     if mapper.clipped_to_backdrop > 0 && document.layers.first().is_some_and(|l| !l.locks.transparency || l.is_group()) {
         mapper.warnings.note(&format!(
-            "{} layer(s) use a mode GIMP clips to the layers beneath; where those are transparent GIMP shows nothing and Labs Graphics shows the layer",
+            "{} layer(s) use a mode GIMP clips to the layers beneath; where those are transparent GIMP shows nothing and Luigi Creative Studio shows the layer",
             mapper.clipped_to_backdrop
         ));
     }
     if !image.precision.linear && mapper.linear_compositing {
         mapper
             .warnings
-            .note("GIMP composites this image in linear light; Labs Graphics composites in gamma-encoded RGB, so blends and soft edges differ slightly");
+            .note("GIMP composites this image in linear light; Luigi Creative Studio composites in gamma-encoded RGB, so blends and soft edges differ slightly");
     }
     if document.layers.is_empty() {
         mapper.warnings.note("the XCF file has no layers");

@@ -306,7 +306,7 @@ pub enum Adjustment {
         #[serde(default)]
         dither: bool,
         /// The LUT file `lut` was read from, embedded unchanged on PSD save as Photoshop does.
-        /// None for a table made in Labs Graphics (a built-in look); a save also ignores it when
+        /// None for a table made in Luigi Creative Studio (a built-in look); a save also ignores it when
         /// it no longer parses to `lut`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         source: Option<LutSource>,

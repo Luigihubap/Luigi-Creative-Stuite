@@ -99,10 +99,10 @@ fn forbidden_roots(platform: Platform, env: &impl Fn(&str) -> Option<OsString>, 
                 ["APPDATA", "LOCALAPPDATA"].into_iter().map(|key| required_base(env, key).map(|p| p.join("LabsGraphics"))).collect::<Result<Vec<_>, _>>()?;
             // The MSI's default per-user and per-machine folders (install-policy.wxi). A custom
             // install folder is not known here; the executable's own folder is fenced below.
-            roots.push(required_base(env, "LOCALAPPDATA")?.join("Programs").join("ArtCraft").join("LabsGraphics"));
+            roots.push(required_base(env, "LOCALAPPDATA")?.join("Programs").join("Luigi Creative Studio").join("LabsGraphics"));
             for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
                 if let Some(base) = env(key).filter(|v| !v.is_empty()) {
-                    roots.push(absolute(PathBuf::from(base), key)?.join("ArtCraft").join("LabsGraphics"));
+                    roots.push(absolute(PathBuf::from(base), key)?.join("Luigi Creative Studio").join("LabsGraphics"));
                 }
             }
             roots
@@ -225,7 +225,7 @@ fn private_regular_file(path: &Path, metadata: &std::fs::Metadata) -> Result<(),
 /// This is not an inventory of arbitrary custom Stable overrides or a Launcher ownership proof.
 fn is_portable_layout(path: &Path, platform: Platform) -> bool {
     // A folder under a portable copy belongs to that copy too. Above the chosen folder itself, a
-    // marker only counts beside a Labs Graphics executable, so an unrelated portable.txt higher up
+    // marker only counts beside a Luigi Creative Studio executable, so an unrelated portable.txt higher up
     // (in a user folder or at a drive root) does not refuse the profile.
     path.ancestors().enumerate().any(|(depth, ancestor)| {
         portable_marker(ancestor).is_some() && (depth == 0 || ["labsgraphics.exe", "labsgraphics"].iter().any(|exe| ancestor.join(exe).is_file()))
@@ -267,7 +267,7 @@ fn validate_for(
     }
     let chosen = canonical_future(root)?;
     if is_portable_layout(root, platform) || is_portable_layout(&chosen, platform) {
-        return Err("the nightly root must not use a portable Labs Graphics installation or its LabsGraphicsData settings folder".into());
+        return Err("the nightly root must not use a portable Luigi Creative Studio installation or its LabsGraphicsData settings folder".into());
     }
     let exe = absolute(exe.ok_or("cannot establish the installation boundary")?.to_path_buf(), "the executable")?;
     let mut forbidden = forbidden_roots(platform, &env, &exe)?;
@@ -453,7 +453,7 @@ mod tests {
     #[test]
     fn agent_default_is_private_lazy_and_preserves_stable_documents() {
         let fixture = Fixture::new();
-        let stable = fixture.home().join("Documents/ArtCraft/Agents/Labs Graphics");
+        let stable = fixture.home().join("Documents/ArtCraft/Agents/Luigi Creative Studio");
         std::fs::create_dir_all(&stable).unwrap();
         std::fs::write(stable.join("existing-document"), b"stable document bytes").unwrap();
         let private = fixture.check(Platform::Linux, &fixture.home().join("nightly-profile")).unwrap();
@@ -471,7 +471,7 @@ mod tests {
     fn stable_agent_known_folder_and_overlaps_refuse_before_writable_probe() {
         let fixture = Fixture::new();
         // Models redirected Documents/known folders: not assumed to be beneath HOME.
-        let stable = fixture.root.join("redirected documents/ArtCraft/Agents/Labs Graphics");
+        let stable = fixture.root.join("redirected documents/ArtCraft/Agents/Luigi Creative Studio");
         std::fs::create_dir_all(&stable).unwrap();
         std::fs::write(stable.join("existing-document"), b"stable document bytes").unwrap();
         for platform in [Platform::Windows, Platform::Linux, Platform::Mac] {
@@ -591,7 +591,7 @@ mod tests {
     #[test]
     fn mac_fences_only_app_library_subtrees_and_the_entire_bundle() {
         let mut fixture = Fixture::new();
-        fixture.exe = fixture.root.join("install/Labs Graphics Nightly.app/Contents/MacOS/LabsGraphics");
+        fixture.exe = fixture.root.join("install/Luigi Creative Studio Nightly.app/Contents/MacOS/LabsGraphics");
         std::fs::create_dir_all(fixture.exe.parent().unwrap()).unwrap();
         std::fs::write(&fixture.exe, b"fixture executable, never run").unwrap();
         let library = fixture.home().join("Library");
@@ -629,17 +629,17 @@ mod tests {
     fn windows_default_msi_install_folders_are_fenced() {
         let mut fixture = Fixture::new();
         let local = PathBuf::from(fixture.get("LOCALAPPDATA").unwrap());
-        let per_user = local.join("Programs").join("ArtCraft").join("LabsGraphics");
+        let per_user = local.join("Programs").join("Luigi Creative Studio").join("LabsGraphics");
         assert!(fixture.check(Platform::Windows, &per_user.join("nightly")).unwrap_err().contains("overlap"));
         for key in ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"] {
             let base = fixture.root.join(format!("machine {key}"));
             fixture.env.insert(key.into(), base.clone().into_os_string());
-            let machine = base.join("ArtCraft").join("LabsGraphics");
+            let machine = base.join("Luigi Creative Studio").join("LabsGraphics");
             assert!(fixture.check(Platform::Windows, &machine.join("nightly")).unwrap_err().contains("overlap"));
             assert!(!machine.exists());
         }
-        let sibling = local.join("Programs").join("ArtCraft").join("ArtCraftLauncher").join("nightly").join("labsgraphics");
-        assert!(fixture.check(Platform::Windows, &sibling).is_ok(), "the Launcher's own Programs sibling is not Labs Graphics's install");
+        let sibling = local.join("Programs").join("Luigi Creative Studio").join("ArtCraftLauncher").join("nightly").join("labsgraphics");
+        assert!(fixture.check(Platform::Windows, &sibling).is_ok(), "the Launcher's own Programs sibling is not Luigi Creative Studio's install");
     }
 
     #[test]
@@ -668,7 +668,7 @@ mod tests {
                 assert!(!candidate.exists());
             }
         }
-        // A portable.txt that no Labs Graphics executable sits beside is someone else's file.
+        // A portable.txt that no Luigi Creative Studio executable sits beside is someone else's file.
         let unrelated = fixture.root.join("user folder");
         std::fs::create_dir_all(&unrelated).unwrap();
         std::fs::write(unrelated.join("portable.txt"), b"another app's marker").unwrap();

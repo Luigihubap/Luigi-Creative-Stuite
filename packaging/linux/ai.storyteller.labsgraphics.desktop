@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=Labs Graphics
+Name=Luigi Creative Studio
 GenericName=Image Editor
 Comment=Edit photos and layered PSD documents
 Exec=labsgraphics %F

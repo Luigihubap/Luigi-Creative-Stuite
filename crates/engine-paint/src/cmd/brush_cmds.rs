@@ -1527,7 +1527,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "paint.knifePortrait",
             "Auto Knife Portrait",
-            r##"{"size":0..1=0.7,"colour":0..1=0.85,"thickness":0..1=0.65,"likeness":0..1=0.65,"background":0..1=1,"seed":u32=7} → {"layer":id,"damage":[x,y,w,h]} (repaints the visible picture in thick palette-knife strokes on a NEW layer above everything, as one history step; a selection marks the person, otherwise a plain backdrop is found automatically)"##,
+            r##"{"style":"knife"|"impasto"|"acrylic"="knife","printSide":0..6000=0 (first enlarge the image to this longest side for printing),"backdrop":"multi"|"streaks"|"colour"|"original"|"none"="multi","palette":"bright"|"warm"|"cool"|"earth"|"custom"="bright","paletteColours":[[r,g,b]x3],"contrast":0..1=0.5,"backdropColour":[r,g,b],"size":0..1=0.45,"colour":0..1=0.75,"thickness":0..1=0.65,"likeness":0..1=0.65,"background":0..1=1,"seed":u32=7} → {"layer":id,"damage":[x,y,w,h]} (repaints the visible picture in thick palette-knife strokes on a NEW layer above everything, as one history step; a selection marks the person, otherwise a plain backdrop is found automatically)"##,
             has_paintable,
             knife_portrait::run,
             true

@@ -22,7 +22,7 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 
 pub(crate) fn is_input(p: &Path) -> bool {
     let known = |e: &str| {
-        matches!(e, "pcraft" | "psd" | "psb" | "pdn" | "ora" | "kra" | "krz" | "af" | "afdesign" | "afphoto" | "afpub" | "xcf" | "xcfgz")
+        matches!(e, "pcraft" | "labs" | "psd" | "psb" | "pdn" | "ora" | "kra" | "krz" | "af" | "afdesign" | "afphoto" | "afpub" | "xcf" | "xcfgz")
             || labsgraphics_codecs::from_extension(e).is_some_and(|f| labsgraphics_codecs::caps(f).read)
     };
     // Only GIMP's compound suffix is an image; an arbitrary .gz is not a batch input.
@@ -122,7 +122,7 @@ pub(crate) fn batch(a: &BatchArgs, out: &mut dyn Write, err: &mut dyn Write) -> 
     for (input, target) in inputs.iter().zip(targets) {
         let input = Path::new(&input.path);
         // The selected format encodes the bytes, whatever extension `--naming` gives the file.
-        // Without --format, a file Labs Graphics only opens (.kra, raw, …) is saved as PSD, the
+        // Without --format, a file Luigi Creative Studio only opens (.kra, raw, …) is saved as PSD, the
         // same format `--naming`'s {ext} plans.
         let ext = format.map_or_else(|| labsgraphics_engine::file_cmds::batch_same_format(&input.to_string_lossy()), str::to_owned);
         let mut h = Headless::trusted_local();

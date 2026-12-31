@@ -1,4 +1,4 @@
-//! The Layers panel's blend and opacity rows (craft-layers' `BlendRows`) as Labs Graphics applies
+//! The Layers panel's blend and opacity rows (craft-layers' `BlendRows`) as Luigi Creative Studio applies
 //! them: what the rows report becomes a canvas preview, one history step or nothing (#970,
 //! #1481, #9065). How the rows look and read their input is craft-layers'.
 
@@ -44,7 +44,7 @@ struct After {
     preview: Option<BlendMode>,
 }
 
-/// What the rows report, pass by pass, and what Labs Graphics makes of it.
+/// What the rows report, pass by pass, and what Luigi Creative Studio makes of it.
 #[test]
 fn blend_rows_edits_become_previews_and_history_steps() {
     let g = GestureId::new(1);

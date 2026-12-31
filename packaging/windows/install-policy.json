@@ -1,6 +1,6 @@
 {
   "id": "labsgraphics",
-  "name": "Labs Graphics",
+  "name": "Luigi Creative Studio",
   "folder": "LabsGraphics",
   "upgradeCode": "DA62A248-A946-4540-B4CC-3DEB2393D293",
   "sources": [
@@ -155,7 +155,7 @@
       "-1",
       "Software\\Classes\\Applications\\labsgraphics.exe",
       "FriendlyAppName",
-      "Labs Graphics"
+      "Luigi Creative Studio"
     ],
     [
       "-1",
@@ -166,7 +166,7 @@
     [
       "-1",
       "Software\\Classes\\Applications\\labsgraphics.exe\\SupportedTypes",
-      ".pcraft",
+      ".LABS",
       ""
     ],
     [
@@ -297,7 +297,7 @@
     ],
     [
       "-1",
-      "Software\\Labs Graphics",
+      "Software\\Luigi Creative Studio",
       "InstallDir",
       "[INSTALLFOLDER]"
     ]

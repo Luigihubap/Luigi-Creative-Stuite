@@ -20,6 +20,7 @@ pub(crate) mod mixing_plate;
 pub(crate) mod background_studio;
 pub(crate) mod knife_portrait;
 pub(crate) mod painterly;
+pub(crate) mod skin_smudge;
 pub(crate) mod studio_tools;
 pub mod adjust_ui;
 pub mod apply_color;
@@ -91,7 +92,7 @@ use toolbar::color_chips;
 pub use toolbar::toolbar;
 
 /// Photoshop's Shift+Alt letter position of blend mode `m`; `None` for the modes without a letter (Darker Color,
-/// Lighter Color, Subtract, Divide) and for Labs Graphics's own extra modes.
+/// Lighter Color, Subtract, Divide) and for Luigi Creative Studio's own extra modes.
 pub(crate) fn blend_shortcut(m: BlendMode) -> Option<BlendShortcut> {
     Some(match m {
         BlendMode::Normal => BlendShortcut::Normal,

@@ -400,7 +400,7 @@ fn transformed_text_lands_where_resvg_draws_it() {
     }
 }
 
-/// #4266: a group clipped by one path (the Labs Graphics icon's rounded square) stays editable
+/// #4266: a group clipped by one path (the Luigi Creative Studio icon's rounded square) stays editable
 /// shapes with the clip as its vector mask, and looks as resvg draws the drawing; a clip of
 /// two shapes is still rasterised, with the warning.
 #[test]
@@ -435,7 +435,7 @@ fn a_single_path_clip_becomes_the_groups_vector_mask() {
         .collect();
     let off = ours.chunks(4).zip(theirs.chunks(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 48)).count();
     assert!(off < 64, "{off} pixels differ");
-    // The report's file: Labs Graphics's own icon opens without the clip-path warning.
+    // The report's file: Luigi Creative Studio's own icon opens without the clip-path warning.
     let icon = import_svg("labsgraphics.svg", include_bytes!("../../../../assets/app-icon/labsgraphics.svg")).unwrap();
     assert!(icon.warnings.iter().all(|w| !w.contains("clip-path")), "{:?}", icon.warnings);
     assert!(icon.document.layers.iter().any(|l| l.vector_mask.is_some()), "its rounded square is a vector mask");
@@ -991,7 +991,7 @@ fn resolve_data_rejects_nested_gzip_and_handles_text_plain_svgz() {
     }
 }
 
-/// The outer gzip is size-limited by Labs Graphics. Its result must be XML, never another
+/// The outer gzip is size-limited by Luigi Creative Studio. Its result must be XML, never another
 /// compressed stream which usvg could inflate independently without that byte limit.
 #[test]
 fn bounded_svg_rejects_nested_gzip_at_top_level_and_inside_data_urls() {

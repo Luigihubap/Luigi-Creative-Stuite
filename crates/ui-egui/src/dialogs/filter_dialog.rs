@@ -590,7 +590,7 @@ fn builder(
             .previews(preview)
             // Alt keeps Rotate Canvas's and Auto-Align's Cancel a Cancel, as in the reference application (#14462, #14196).
             .alt_resets(key != super::rotate_canvas_ui::COMMAND && key != super::auto_align_ui::COMMAND)
-            .alert_title(tl!("Labs Graphics"));
+            .alert_title(tl!("Luigi Creative Studio"));
         if let Some(canvas) = canvas {
             dialog = dialog.canvas(canvas);
         }
@@ -1158,7 +1158,7 @@ fn report_file_errors(app: &mut LabsGraphicsApp, command: &str, r: &Value) {
 }
 
 /// Filter › Distort › Displace confirmed with no map: no open document picked and no path typed
-/// (#5806). Photoshop asks for the displacement map file after OK; so does Labs Graphics.
+/// (#5806). Photoshop asks for the displacement map file after OK; so does Luigi Creative Studio.
 pub(crate) fn needs_displace_map(command: &str, params: &Value) -> bool {
     command == "filter.distort.displace"
         && params.get("mapPath").and_then(Value::as_str).is_none_or(|p| p.trim().is_empty())

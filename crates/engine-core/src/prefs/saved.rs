@@ -13,7 +13,7 @@ use super::{
 };
 use crate::Session;
 
-/// Everything Labs Graphics keeps in its settings file: the preferences at the top level (their
+/// Everything Luigi Creative Studio keeps in its settings file: the preferences at the top level (their
 /// sections as `[general]`, `[interface]`, ...), Edit › Color Settings as `colorSettings` and the
 /// preset libraries as `presets`. The type the settings store holds
 /// (`craft::settings::SettingsStore<SavedPrefs>`); [`SavedPrefsExt::saved_prefs`] and

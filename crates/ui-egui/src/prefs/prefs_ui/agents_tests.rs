@@ -20,7 +20,7 @@ fn tick(app: &mut LabsGraphicsApp, ctx: &egui::Context) {
 fn linked_app(switch: AgentSwitch) -> (Box<LabsGraphicsApp>, tempfile::TempDir, Arc<Mutex<Vec<AgentSettings>>>) {
     let (mut app, _) = app_with_store();
     let dir = tempfile::tempdir().unwrap();
-    app.services.agent_link = Some(AgentLink::new(Some(dir.path().to_path_buf()), "Labs Graphics test"));
+    app.services.agent_link = Some(AgentLink::new(Some(dir.path().to_path_buf()), "Luigi Creative Studio test"));
     app.services.agent_switch = Some(switch);
     let asked: Arc<Mutex<Vec<AgentSettings>>> = Arc::default();
     let seen = asked.clone();

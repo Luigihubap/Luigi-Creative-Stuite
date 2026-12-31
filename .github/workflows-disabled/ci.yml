@@ -2,7 +2,7 @@ name: CI
 
 # Quality gates for every push to main and every pull request. The Linux and Windows tests run
 # through the suite's shared gate workflow in craft-common-actions (`cargo xtask ci`, split over the
-# gate's jobs); the test variant, web and fuzz jobs are Labs Graphics's own. Every night
+# gate's jobs); the test variant, web and fuzz jobs are Luigi Creative Studio's own. Every night
 # the Linux gate alone runs a cold build: the safety net for the workspace crates it keeps between
 # runs (`cache-workspace-crates`), and a fresh start for that cache entry.
 on:

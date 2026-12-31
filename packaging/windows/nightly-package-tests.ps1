@@ -15,8 +15,8 @@ foreach ($bad in @('', '0.23.1', '../other', '0.23.1/elsewhere')) {
   try { Get-NightlyArchiveSpec $bad 'x64' | Out-Null } catch { $refused = $true }
   Assert $refused 'unsafe artifact version was accepted'
 }
-Assert-NightlyFlavor 'Labs Graphics Nightly' 'Labs Graphics 0.23.1-nightly.20261120.17.1.gabcdef012345 (nightly-v1)' '0.23.1-nightly.20261120.17.1.gabcdef012345'
-foreach ($pair in @(@('Labs Graphics', 'Labs Graphics 0.23.1 (nightly-v1)'), @('Labs Graphics Nightly', 'Labs Graphics 0.23.1'))) {
+Assert-NightlyFlavor 'Luigi Creative Studio Nightly' 'Luigi Creative Studio 0.23.1-nightly.20261120.17.1.gabcdef012345 (nightly-v1)' '0.23.1-nightly.20261120.17.1.gabcdef012345'
+foreach ($pair in @(@('Luigi Creative Studio', 'Luigi Creative Studio 0.23.1 (nightly-v1)'), @('Luigi Creative Studio Nightly', 'Luigi Creative Studio 0.23.1'))) {
   $refused = $false
   try { Assert-NightlyFlavor $pair[0] $pair[1] '0.23.1-nightly.20261120.17.1.gabcdef012345' } catch { $refused = $true }
   Assert $refused 'stable or mismatched build flavor was accepted'

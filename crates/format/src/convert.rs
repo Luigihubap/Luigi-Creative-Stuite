@@ -156,7 +156,7 @@ fn layer_m(l: &Layer, sink: &mut dyn Sink) -> LayerM {
             path: s.path.clone(),
             stroke: s.stroke.clone(),
             use_aligned_rendering: s.use_aligned_rendering,
-            // Older Labs Graphics versions cannot deserialize ArrowLine.
+            // Older Luigi Creative Studio versions cannot deserialize ArrowLine.
             // The saved path preserves the arrow's visual appearance.
             live: match &s.live {
                 Some(labsgraphics_doc::LiveShape::ArrowLine { .. } | labsgraphics_doc::LiveShape::Triangle { .. }) => None,

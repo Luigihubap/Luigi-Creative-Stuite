@@ -1,10 +1,10 @@
 //! The coverage of a selection or mask surface, served to the framework tracer
-//! (`craft::imaging::trace::outline`) and to `SelectionOverlay`: the one Labs Graphics mask adapter.
+//! (`craft::imaging::trace::outline`) and to `SelectionOverlay`: the one Luigi Creative Studio mask adapter.
 
 use craft::imaging::trace::{MaskRect, MaskSource};
 use labsgraphics_raster::Surface;
 
-/// A coverage mask over a Labs Graphics `Surface` (channel 0, 0 unselected to 1 selected).
+/// A coverage mask over a Luigi Creative Studio `Surface` (channel 0, 0 unselected to 1 selected).
 pub(crate) struct SurfaceMask<'a> {
     surface: &'a Surface,
     revision: u64,

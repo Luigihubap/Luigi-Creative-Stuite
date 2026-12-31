@@ -650,7 +650,7 @@ fn blend_modes(layer: &Layer) -> Vec<Entry<String>> {
     labsgraphics_color::BlendMode::LAYER_MODES.into_iter().chain(own).map(|m| Entry::new(m.label().to_string(), m.label().to_string())).collect()
 }
 
-/// English blend-mode name to the app's key: Labs Graphics keys modes by their label.
+/// English blend-mode name to the app's key: Luigi Creative Studio keys modes by their label.
 fn blend_keys() -> HashMap<String, String> {
     labsgraphics_color::BlendMode::LAYER_MODES.into_iter().map(|m| (m.label().to_string(), m.label().to_string())).collect()
 }

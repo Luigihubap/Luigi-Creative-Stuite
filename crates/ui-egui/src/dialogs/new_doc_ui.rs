@@ -56,7 +56,7 @@ pub(crate) fn open(app: &mut LabsGraphicsApp) -> DialogId {
             .profiles(profiles.clone())
             .unmanaged_profile(UNMANAGED)
             .custom_pixel_aspects(custom.clone())
-            .app_name("Labs Graphics")
+            .app_name("Luigi Creative Studio")
             .remember(WINDOW);
         if let Some(size) = clipboard {
             dialog = dialog.clipboard(size);

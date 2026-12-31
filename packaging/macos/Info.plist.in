@@ -37,9 +37,9 @@
     <string>nb</string>
   </array>
   <key>CFBundleDisplayName</key>
-  <string>Labs Graphics</string>
+  <string>Luigi Creative Studio</string>
   <key>CFBundleName</key>
-  <string>Labs Graphics</string>
+  <string>Luigi Creative Studio</string>
   <key>CFBundleExecutable</key>
   <string>LabsGraphics</string>
   <key>CFBundleIdentifier</key>
@@ -73,23 +73,23 @@
   <key>NSRequiresAquaSystemAppearance</key>
   <false/>
   <key>NSHumanReadableCopyright</key>
-  <string>Copyright © the Labs Graphics authors. MIT OR Apache-2.0.</string>
+  <string>Copyright © the Luigi Creative Studio authors. MIT OR Apache-2.0.</string>
 
-  <!-- Labs Graphics's own format. -->
+  <!-- Luigi Creative Studio's own format. -->
   <key>UTExportedTypeDeclarations</key>
   <array>
     <dict>
       <key>UTTypeIdentifier</key>
       <string>ai.storyteller.labsgraphics.document</string>
       <key>UTTypeDescription</key>
-      <string>Labs Graphics Document</string>
+      <string>Luigi Creative Studio Document</string>
       <key>UTTypeConformsTo</key>
       <array>
         <string>public.data</string>
         <string>public.image</string>
       </array>
       <key>UTTypeIconFile</key>
-      <string>Labs Graphics</string>
+      <string>Luigi Creative Studio</string>
       <key>UTTypeTagSpecification</key>
       <dict>
         <key>public.filename-extension</key>
@@ -185,13 +185,13 @@
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Labs Graphics Document</string>
+      <string>Luigi Creative Studio Document</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Owner</string>
       <key>CFBundleTypeIconFile</key>
-      <string>Labs Graphics</string>
+      <string>Luigi Creative Studio</string>
       <key>LSItemContentTypes</key>
       <array><string>ai.storyteller.labsgraphics.document</string></array>
     </dict>

@@ -53,7 +53,7 @@ pub struct Model {
 
 include!(concat!(env!("OUT_DIR"), "/credits.rs"));
 
-/// Whether the About window lists the baked contributors and AI models. Off for now: Labs Graphics
+/// Whether the About window lists the baked contributors and AI models. Off for now: Luigi Creative Studio
 /// shows its own credits instead (set to true, or fill contributors/contributors.json, to bring them back).
 const SHOW_CREDITS: bool = false;
 
@@ -91,10 +91,9 @@ pub fn about_info(_app: &LabsGraphicsApp) -> AboutInfo {
 
 fn about_info_for(identity: crate::os_window::LaunchIdentity, version: String, commit: Option<&str>) -> AboutInfo {
     let nightly = identity == crate::os_window::LaunchIdentity::NightlyV1;
-    // Links (website, GitHub, Discord, problem reports) are hidden for now: Labs Graphics has no pages of its own yet.
+    // Links (website, GitHub, Discord, problem reports) are hidden for now: Luigi Creative Studio has no pages of its own yet.
     let version = if nightly { nightly_about_version(&version, commit) } else { version };
     AboutInfo::new(crate::os_window::name_for(identity), tl!("Luigi Art Creative Studios"), version)
-        .built_with("Based on the open-source PhotoCraft (MIT OR Apache-2.0) · egui · wgpu")
 }
 
 fn nightly_about_version(version: &str, commit: Option<&str>) -> String {
@@ -134,7 +133,7 @@ mod nightly_about_tests {
     #[test]
     fn stable_about_shows_its_name_and_version_with_no_links() {
         let info = about_info_for(LaunchIdentity::Stable, "0.23.1 (dev build)".into(), None);
-        let expected = AboutInfo::new("Labs Graphics", "", "0.23.1 (dev build)".to_owned());
+        let expected = AboutInfo::new("Luigi Creative Studio", "", "0.23.1 (dev build)".to_owned());
         assert_eq!(info.app_name, expected.app_name);
         assert_eq!(info.version, expected.version);
         assert!(info.links.is_empty());
@@ -146,7 +145,7 @@ mod nightly_about_tests {
         let commit = "0123456789abcdef0123456789abcdef01234567";
         let version = "0.23.1-nightly.20261121.17.1.g0123456789ab";
         let info = about_info_for(LaunchIdentity::NightlyV1, version.into(), Some(commit));
-        let expected = AboutInfo::new("Labs Graphics Nightly", "", nightly_about_version(version, Some(commit)));
+        let expected = AboutInfo::new("Luigi Creative Studio Nightly", "", nightly_about_version(version, Some(commit)));
         assert_eq!(info.app_name, expected.app_name);
         assert_eq!(info.version, expected.version);
         assert!(info.links.is_empty());

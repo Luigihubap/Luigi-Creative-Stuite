@@ -1,6 +1,6 @@
-//! Sandboxed WebAssembly plug-ins for Labs Graphics.
+//! Sandboxed WebAssembly plug-ins for Luigi Creative Studio.
 //!
-//! A plug-in is a WebAssembly module that implements the Labs Graphics plug-in ABI (v1, documented
+//! A plug-in is a WebAssembly module that implements the Luigi Creative Studio plug-in ABI (v1, documented
 //! in `docs/plugins.md`). It runs in [`wasmi`], a pure-Rust interpreter, with:
 //!
 //! - **no host imports**: no WASI, file system, network, clock or randomness. A module that

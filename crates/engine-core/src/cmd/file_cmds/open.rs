@@ -234,9 +234,9 @@ pub fn open_bytes_as_with_options(
 /// (`labsgraphics_io::raw::EXTENSIONS`) and the Affinity ones (`labsgraphics_io::affinity::EXTENSIONS`):
 /// the document and vector formats `labsgraphics_io::import` handles, and `raw`, the Open As type
 /// for any camera raw.
-const OPEN_AS_EXTRA: &[&str] = &["raw", "pdn", "ora", "xcf", "xcf.gz", "xcfgz", "kra", "krz", "psd", "psb", "psdt", "pcraft", "svg", "svgz", "pdf", "ai"];
+const OPEN_AS_EXTRA: &[&str] = &["raw", "pdn", "ora", "xcf", "xcf.gz", "xcfgz", "kra", "krz", "psd", "psb", "psdt", "pcraft", "labs", "svg", "svgz", "pdf", "ai"];
 
-/// Whether `ext` (the `as` value of Open As) names a format Labs Graphics reads.
+/// Whether `ext` (the `as` value of Open As) names a format Luigi Creative Studio reads.
 fn is_open_as_format(ext: &str) -> bool {
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
     let ext = ext.as_str();
@@ -260,7 +260,7 @@ pub(super) fn open_as(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(ext) = as_ext
         && !is_open_as_format(ext)
     {
-        return Err(EngineError::BadParams { cmd: "file.openAs".into(), msg: format!("\"as\" names no format Labs Graphics reads: {ext:?}") });
+        return Err(EngineError::BadParams { cmd: "file.openAs".into(), msg: format!("\"as\" names no format Luigi Creative Studio reads: {ext:?}") });
     }
     let bytes = read_file(&path)?;
     let result = open_bytes_as_with_options(s, &path, &bytes, as_ext, Some(path.clone()), approve_high_memory)?;

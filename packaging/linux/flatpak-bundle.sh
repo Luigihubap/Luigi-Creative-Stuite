@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Repackage a Labs Graphics Linux tarball as a single-file Flatpak bundle:
+# Repackage a Luigi Creative Studio Linux tarball as a single-file Flatpak bundle:
 #
 #   $DIST/labsgraphics-<version>-linux-<arch>.flatpak
 #
@@ -51,7 +51,7 @@ for tool in flatpak flatpak-builder; do
   command -v "$tool" >/dev/null || { echo "error: $tool not found (apt install flatpak flatpak-builder librsvg2-common)" >&2; exit 1; }
 done
 
-echo "==> Labs Graphics $VERSION Flatpak bundle for $ARCH from $(basename "$TARBALL")"
+echo "==> Luigi Creative Studio $VERSION Flatpak bundle for $ARCH from $(basename "$TARBALL")"
 
 WORK="$CARGO_TARGET_DIR/flatpak-bundle"
 rm -rf "$WORK"
@@ -76,13 +76,13 @@ exec /app/libexec/labsgraphics-bin \
 WRAPPER
   chmod 755 "$WORK/stage/bin/labsgraphics"
   sed -e "s|^Icon=$APP_ID$|Icon=$FLATPAK_ID|" \
-      -e "s|^Name=Labs Graphics$|Name=Labs Graphics Nightly|" \
+      -e "s|^Name=Luigi Creative Studio$|Name=Luigi Creative Studio Nightly|" \
       -e 's|^StartupWMClass=.*|StartupWMClass=ai.storyteller.labsgraphics.nightly-v1|' \
       -e '/^MimeType=/d' \
       "$WORK/stage/share/applications/$APP_ID.desktop" >"$WORK/stage/share/applications/$FLATPAK_ID.desktop"
   rm -f "$WORK/stage/share/applications/$APP_ID.desktop"
   sed -e "s|<id>$APP_ID</id>|<id>$FLATPAK_ID</id>|g" \
-      -e "s|<name>Labs Graphics</name>|<name>Labs Graphics Nightly</name>|g" \
+      -e "s|<name>Luigi Creative Studio</name>|<name>Luigi Creative Studio Nightly</name>|g" \
       -e "s|<launchable type=\"desktop-id\">$APP_ID.desktop</launchable>|<launchable type=\"desktop-id\">$FLATPAK_ID.desktop</launchable>|g" \
       -e "s|<icon type=\"stock\">$APP_ID</icon>|<icon type=\"stock\">$FLATPAK_ID</icon>|g" \
       "$WORK/stage/share/metainfo/$APP_ID.metainfo.xml" >"$WORK/stage/share/metainfo/$FLATPAK_ID.metainfo.xml"

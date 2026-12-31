@@ -1,6 +1,6 @@
-//! The app id every Labs Graphics OS window carries: the main window (`main.rs`), the runtime's
+//! The app id every Luigi Creative Studio OS window carries: the main window (`main.rs`), the runtime's
 //! windows (`InstallSpec::app_id`) and the extra windows built with [`builder`], so docks show
-//! the Labs Graphics icon on them and Wayland compositors' window rules can match them (Hyprland's
+//! the Luigi Creative Studio icon on them and Wayland compositors' window rules can match them (Hyprland's
 //! `class:`, #6697). Without one the app id is empty.
 
 /// Matches the `.desktop` file and hicolor icon name, so Wayland docks pick up the icon.
@@ -43,8 +43,8 @@ pub fn app_id() -> &'static str {
 
 pub const fn name_for(identity: LaunchIdentity) -> &'static str {
     match identity {
-        LaunchIdentity::Stable => "Labs Graphics",
-        LaunchIdentity::NightlyV1 => "Labs Graphics Nightly",
+        LaunchIdentity::Stable => "Luigi Creative Studio",
+        LaunchIdentity::NightlyV1 => "Luigi Creative Studio Nightly",
     }
 }
 

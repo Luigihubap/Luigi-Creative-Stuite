@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Validate the staged Arch launcher without building or opening Labs Graphics.
+# Validate the staged Arch launcher without building or opening Luigi Creative Studio.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"

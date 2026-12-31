@@ -30,7 +30,7 @@ pub const INDEXED_REFUSAL: &str = "Could not fill because the pattern and image 
 /// The reference refuses a pattern whose source is not an Indexed image in an Indexed Color
 /// document (#12887): an RGB one, and Grayscale, CMYK and Lab ones. A pattern Edit › Define
 /// Pattern took from an Indexed document keeps painting there (#13071): the reference paints the
-/// one with the document's own colour table, and Labs Graphics records that mode on the pattern.
+/// one with the document's own colour table, and Luigi Creative Studio records that mode on the pattern.
 /// A pattern whose source mode was never recorded (the library's built-ins, a `.pat` or PSD
 /// block) counts as not Indexed, so those keep being refused. Bitmap, Duotone and Multichannel
 /// documents weren't measured and paint as before.

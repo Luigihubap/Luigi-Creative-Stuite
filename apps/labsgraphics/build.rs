@@ -61,10 +61,10 @@ fn main() {
     }
     let mut res = winresource::WindowsResource::new();
     res.set_icon(build_channel::windows_icon_path(nightly))
-        .set("ProductName", if nightly { "Labs Graphics Nightly" } else { "Labs Graphics" })
-        .set("FileDescription", if nightly { "Labs Graphics Nightly image editor" } else { "Labs Graphics image editor" })
+        .set("ProductName", if nightly { "Luigi Creative Studio Nightly" } else { "Luigi Creative Studio" })
+        .set("FileDescription", if nightly { "Luigi Creative Studio Nightly image editor" } else { "Luigi Creative Studio image editor" })
         .set("CompanyName", "Learning Machines LLC")
-        .set("LegalCopyright", "Copyright (c) the Labs Graphics authors. MIT OR Apache-2.0.")
+        .set("LegalCopyright", "Copyright (c) the Luigi Creative Studio authors. MIT OR Apache-2.0.")
         .set("OriginalFilename", "labsgraphics.exe")
         .set("InternalName", "labsgraphics");
     if nightly {

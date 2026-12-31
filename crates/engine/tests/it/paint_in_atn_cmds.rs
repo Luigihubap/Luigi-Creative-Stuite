@@ -769,7 +769,7 @@ mod tests {
     }
 
     /// Review of #8714: a Camera Raw Filter step that was loaded saves back as the recorded step,
-    /// byte for byte, as it did while it was a kept Photoshop step; once edited (or when Labs Graphics
+    /// byte for byte, as it did while it was a kept Photoshop step; once edited (or when Luigi Creative Studio
     /// recorded it) Save Actions refuses it as before. The loaded step plays.
     #[test]
     fn loaded_camera_raw_filter_steps_save_back_unchanged() {
@@ -813,7 +813,7 @@ mod tests {
         s.actions_mut().list.replace_step(0, 0, edited).unwrap();
         let e = s.execute("actions.save", json!({"action": "A"})).unwrap_err().to_string();
         assert!(e.contains("filter.cameraRaw"), "{e}");
-        // Recorded by Labs Graphics: no descriptor to write back.
+        // Recorded by Luigi Creative Studio: no descriptor to write back.
         let mut plain = recorded;
         plain.params.as_object_mut().unwrap().remove("__atnDescriptor");
         s.actions_mut().list.replace_step(0, 0, plain).unwrap();

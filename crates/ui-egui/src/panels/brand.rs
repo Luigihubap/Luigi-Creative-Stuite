@@ -1,4 +1,4 @@
-//! The Labs Graphics brand mark at the left of the title bar: the blue ribbon "A"
+//! The Luigi Creative Studio brand mark at the left of the title bar: the blue ribbon "A"
 //! (`assets/app-icon/brand-mark.png`, see its README), where Photoshop shows its "Ps" tile. The PNG is the bare
 //! glyph on a transparent background; the framework `Picture` stores the decoded image once and draws it at the
 //! title bar's icon size.

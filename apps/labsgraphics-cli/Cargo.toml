@@ -1,6 +1,6 @@
 [package]
 name = "labsgraphics-cli"
-description = "Headless Labs Graphics: convert, inspect, run commands, batch, MCP server"
+description = "Headless Luigi Creative Studio: convert, inspect, run commands, batch, MCP server"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

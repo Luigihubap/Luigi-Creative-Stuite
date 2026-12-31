@@ -87,7 +87,7 @@ pub(crate) fn folder_error(path: &std::path::Path) -> Option<String> {
 
 /// Log, once per drag, that files are being dragged over the window (`hovering` of them). Together
 /// with the line `open_dropped` logs for a drop, it shows how far a drag got: nothing logged
-/// means the operating system never offered the files to Labs Graphics (a window running as
+/// means the operating system never offered the files to Luigi Creative Studio (a window running as
 /// administrator is not offered files from a File Explorer that isn't, #10492).
 pub(crate) fn log_drag_over(ctx: &egui::Context, hovering: usize) {
     let id = egui::Id::unique("log-drag-over");
@@ -445,7 +445,7 @@ impl LabsGraphicsApp {
             .or_else(|| err.strip_prefix(&name_prefix))
             .unwrap_or(err);
         let msg = if unrecognized_open_reason(reason) {
-            crate::i18n::fmt(tl!("Could not open \"{name}\" because Labs Graphics does not recognize this type of file."), &[("name", &name)])
+            crate::i18n::fmt(tl!("Could not open \"{name}\" because Luigi Creative Studio does not recognize this type of file."), &[("name", &name)])
         } else {
             let template = "Couldn't open {name}: {error}";
             crate::i18n::fmt(tl!(template), &[("name", &name), ("error", reason)])
@@ -454,7 +454,7 @@ impl LabsGraphicsApp {
         self.ui.status = msg.clone();
         self.ui.status_error = true;
         let id = crate::jobs_ui::open_failure_id(self);
-        self.framework.dialogs.open(OpenFailureAlert { id, alert: HostedAlert::new(Alert::new("Labs Graphics", msg)) });
+        self.framework.dialogs.open(OpenFailureAlert { id, alert: HostedAlert::new(Alert::new("Luigi Creative Studio", msg)) });
     }
 
     /// Show "Couldn't place <name>: <error>" as an error (status bar + notice).
@@ -472,7 +472,7 @@ impl LabsGraphicsApp {
     /// gradients) always go to their libraries. A native drop carries an absolute path, read in
     /// bounded reads (#375); a drop without a path carries its bytes.
     pub(crate) fn open_dropped(&mut self, ctx: &egui::Context, files: Vec<OsFile>, to: DropTo) {
-        // Files dragged in from another app's window bring Labs Graphics to the front and give it the keyboard, as
+        // Files dragged in from another app's window bring Luigi Creative Studio to the front and give it the keyboard, as
         // Photoshop does, instead of leaving it behind the source (#5687). A drop on a floating panel's window
         // brings the main window.
         ctx.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Focus);

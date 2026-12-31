@@ -1973,6 +1973,22 @@ fn knife_portrait_paints_a_new_layer_and_checks_its_numbers() {
     s.execute("file.new", json!({"width": 64, "height": 64})).unwrap();
     let before = s.active().unwrap().doc.layers.len();
     s.execute("paint.knifePortrait", json!({"seed": 2})).unwrap();
-    assert_eq!(s.active().unwrap().doc.layers.len(), before + 1);
+    assert_eq!(s.active().unwrap().doc.layers.len(), before + 2);
+    assert_eq!(s.active().unwrap().doc.layers.last().unwrap().name, "Auto Knife Portrait");
     assert!(s.execute("paint.knifePortrait", json!({"colour": 3})).is_err());
+}
+
+#[test]
+fn knife_portrait_styles_and_print_size() {
+    let mut s = crate::session();
+    s.execute("file.new", json!({"width": 80, "height": 60})).unwrap();
+    assert!(s.execute("paint.knifePortrait", json!({"style": "crayon"})).is_err());
+    s.execute("select.all", Value::Null).unwrap();
+    s.execute("paint.knifePortrait", json!({"style": "acrylic", "printSide": 4000})).unwrap();
+    let size = s.active().unwrap().doc.size;
+    assert_eq!((size.width, size.height), (4000, 3000));
+    s.undo();
+    s.undo();
+    let size = s.active().unwrap().doc.size;
+    assert_eq!((size.width, size.height), (80, 60));
 }

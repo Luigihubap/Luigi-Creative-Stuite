@@ -1,4 +1,4 @@
-//! Format-neutral sensor data consumed by Labs Graphics's develop pipeline.
+//! Format-neutral sensor data consumed by Luigi Creative Studio's develop pipeline.
 
 use crate::RawFormat;
 use crate::color::ColorInfo;

@@ -201,7 +201,7 @@ fn reopened_camera_raw_smart_filter_keeps_legacy_close_curve_knots() {
     use labsgraphics_geom::Affine;
     use labsgraphics_raster::Surface;
 
-    // Original synthetic neutral ramp, saved as real embedded Labs Graphics content.
+    // Original synthetic neutral ramp, saved as real embedded Luigi Creative Studio content.
     let size = Size::new(5, 3);
     let mut inner = Document::new("Gray ramp", size, ColorMode::Rgb, SampleType::U16);
     let mut ramp = Surface::new(inner.pixel_format());

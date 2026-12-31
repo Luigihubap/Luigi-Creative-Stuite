@@ -3,7 +3,7 @@
      Installed to /usr/share/mime/packages/ (update-mime-database runs on install). -->
 <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
   <mime-type type="application/x-labsgraphics">
-    <comment>Labs Graphics document</comment>
+    <comment>Luigi Creative Studio document</comment>
     <icon name="ai.storyteller.labsgraphics"/>
     <glob pattern="*.pcraft"/>
   </mime-type>

@@ -105,7 +105,7 @@ pub(crate) fn openable_name(path: &str) -> bool {
 /// process silently.
 #[cfg(not(target_arch = "wasm32"))]
 const OPENABLE: &[&str] = &[
-    "pdn", "ora", "xcf", "xcfgz", "kra", "krz", "psd", "psb", "psdt", "pcraft", "svg", "svgz", "af", "afdesign", "afphoto", "afpub", "dng", "cr2", "nef",
+    "pdn", "ora", "xcf", "xcfgz", "kra", "krz", "psd", "psb", "psdt", "pcraft", "labs", "svg", "svgz", "af", "afdesign", "afphoto", "afpub", "dng", "cr2", "nef",
     "nrw", "arw", "pef",
 ];
 
@@ -129,7 +129,7 @@ pub fn saves_in_place(path: &str) -> bool {
 /// .pcraft). A save to one becomes the document's file; any other format is a copy for automation
 /// saves, desktop and headless alike (#1547, #2579).
 pub fn layered_extension(ext: &str) -> bool {
-    matches!(ext, "psd" | "psb" | "pcraft" | "ora")
+    matches!(ext, "psd" | "psb" | "pcraft" | "labs" | "ora")
 }
 
 /// Whether a file in format `ext` (lower-case) holds the whole of `doc`, so it can be the
@@ -139,7 +139,7 @@ pub fn layered_extension(ext: &str) -> bool {
 /// original is never overwritten with less than it had (#3806).
 pub fn holds(doc: &labsgraphics_doc::Document, ext: &str) -> bool {
     match ext {
-        "psd" | "psb" | "pcraft" => true,
+        "psd" | "psb" | "pcraft" | "labs" => true,
         "ora" => labsgraphics_io::ora_losses(doc).is_empty(),
         _ => false,
     }
@@ -248,7 +248,7 @@ pub(super) fn case_sensitive_destination(path: &std::path::Path) -> Option<bool>
     let parent = path.ancestors().skip(1).find(|ancestor| ancestor.is_dir())?;
     let probe = tempfile::Builder::new().prefix(".LabsGraphicsCaseProbe-").tempfile_in(parent).ok()?;
     let name = probe.path().file_name()?.to_str()?;
-    let alternate = parent.join(name.replacen("Labs Graphics", "labsgraphics", 1));
+    let alternate = parent.join(name.replacen("Luigi Creative Studio", "labsgraphics", 1));
     match std::fs::metadata(&alternate) {
         Ok(_) => Some(!same_file(probe.path(), &alternate)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(true),

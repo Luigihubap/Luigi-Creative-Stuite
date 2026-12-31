@@ -1,23 +1,20 @@
-//! Community and project links: the Help menu, the About dialog, the start screen and the title
-//! bar all open these. URLs follow the crafting-app pattern (`getartcraft.com/apps/<app>`,
-//! `github.com/storytold/<app>`).
+//! Links opened by the Help menu and the start screen.
 
 use serde_json::{Value, json};
 
 use crate::LabsGraphicsApp;
 
-pub const DISCORD: &str = "https://discord.gg/artcraft";
-pub const ARTCRAFT_WEBSITE: &str = "https://getartcraft.com";
-pub const APP_PAGE: &str = "https://getartcraft.com/apps/photocraft";
-pub const TUTORIALS: &str = "https://getartcraft.com/tutorials";
-/// The Labs Graphics channel: the Home screen's Learn link opens it.
+pub const DISCORD: &str = YOUTUBE;
+pub const ARTCRAFT_WEBSITE: &str = YOUTUBE;
+pub const APP_PAGE: &str = YOUTUBE;
+pub const TUTORIALS: &str = YOUTUBE;
+/// The Luigi Creative Studio channel: the Home screen's Learn link opens it.
 pub const YOUTUBE: &str = "https://www.youtube.com/@luigicreativestudio";
-pub const GITHUB: &str = "https://github.com/storytold/photocraft";
-pub const ISSUES: &str = "https://github.com/storytold/photocraft/issues";
+pub const GITHUB: &str = YOUTUBE;
+pub const ISSUES: &str = YOUTUBE;
 
 /// Help-menu link commands: (id, url). Labels live in `menus::UI_COMMANDS`.
-pub const COMMANDS: &[(&str, &str)] =
-    &[("help.discord", DISCORD), ("help.website", APP_PAGE), ("help.artcraftWebsite", ARTCRAFT_WEBSITE), ("help.github", GITHUB), ("help.reportIssue", ISSUES)];
+pub const COMMANDS: &[(&str, &str)] = &[("help.website", APP_PAGE)];
 
 pub fn url_for(id: &str) -> Option<&'static str> {
     static URLS: std::sync::OnceLock<std::collections::HashMap<&'static str, &'static str>> = std::sync::OnceLock::new();

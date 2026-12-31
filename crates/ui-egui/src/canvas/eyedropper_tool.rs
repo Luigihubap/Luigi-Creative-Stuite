@@ -1,4 +1,4 @@
-//! The Eyedropper tool and the Alt stand-in that samples with a painting tool: Labs Graphics's two
+//! The Eyedropper tool and the Alt stand-in that samples with a painting tool: Luigi Creative Studio's two
 //! uses of the framework's `EyedropperTool`.
 //!
 //! As the Eyedropper tool, a press and each drag sample the foreground (Alt: the background). As
@@ -36,7 +36,7 @@ pub(crate) struct EyedropperState {
     sampler_added: bool,
 }
 
-/// The Eyedropper over Labs Graphics's sampling, options and colours. A pick applies only in the
+/// The Eyedropper over Luigi Creative Studio's sampling, options and colours. A pick applies only in the
 /// `press` or `drag` call that took it, so a second pass in a frame, which gets no new pointer
 /// input, picks nothing again.
 pub(crate) struct PcEyedropper<'a> {

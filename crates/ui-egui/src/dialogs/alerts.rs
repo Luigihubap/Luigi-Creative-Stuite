@@ -17,7 +17,7 @@ pub(crate) struct AlertOnce {
 }
 
 /// The title every alert of the app carries.
-const TITLE: &str = "Labs Graphics";
+const TITLE: &str = "Luigi Creative Studio";
 
 /// Shows `alert` on the host. One alert is open at a time, and the same message opened again while it
 /// is up adds nothing: the open alert's id comes back.
@@ -33,7 +33,7 @@ pub fn show(app: &mut LabsGraphicsApp, alert: Alert<'static>) -> DialogId {
     host.open(dialog)
 }
 
-/// An alert titled "Labs Graphics" with `message` and OK; see [`show`] for the one-per-message rule.
+/// An alert titled "Luigi Creative Studio" with `message` and OK; see [`show`] for the one-per-message rule.
 pub fn alert(app: &mut LabsGraphicsApp, message: impl Into<String>) -> DialogId {
     show(app, Alert::new(TITLE, message.into()))
 }

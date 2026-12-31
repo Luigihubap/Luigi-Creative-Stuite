@@ -14,7 +14,7 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 # Fake AppDir with the real AppRun, .desktop template, icons, and a stub binary.
-APPDIR="$TMP/Labs Graphics.AppDir"
+APPDIR="$TMP/Luigi Creative Studio.AppDir"
 mkdir -p "$APPDIR/usr/bin"
 install -Dm755 "$HERE/AppRun" "$APPDIR/AppRun"
 install -Dm644 "$HERE/$APP_ID.desktop" "$APPDIR/usr/share/applications/$APP_ID.desktop"
@@ -77,7 +77,7 @@ grep -Fxq "Exec=\"$(readlink -f "$APPIMAGE")\" %F" "$DESKTOP" || fail "Exec not 
 
 # Customized launch options and metadata survive launches and relocation (#2905).
 old_path="$(readlink -f "$APPIMAGE")"
-sed -i "s|^Exec=.*|Exec=env WAYLAND_DISPLAY= \"$old_path\" --custom %F|; s|^Name=.*|Name=My Labs Graphics|" "$DESKTOP"
+sed -i "s|^Exec=.*|Exec=env WAYLAND_DISPLAY= \"$old_path\" --custom %F|; s|^Name=.*|Name=My Luigi Creative Studio|" "$DESKTOP"
 printf '\nX-User-Setting=keep me\n' >>"$DESKTOP"
 cp "$DESKTOP" "$TMP/custom.desktop"
 before="$(stat -c %i "$DESKTOP")"
@@ -88,7 +88,7 @@ mv "$APPIMAGE" "$TMP/new version.AppImage"
 export APPIMAGE="$TMP/new version.AppImage"
 "$APPDIR/AppRun" >/dev/null
 grep -Fxq "Exec=env WAYLAND_DISPLAY= \"$APPIMAGE\" --custom %F" "$DESKTOP" || fail "custom Exec not relocated"
-grep -Fxq 'Name=My Labs Graphics' "$DESKTOP" || fail "custom Name lost"
+grep -Fxq 'Name=My Luigi Creative Studio' "$DESKTOP" || fail "custom Name lost"
 grep -Fxq 'X-User-Setting=keep me' "$DESKTOP" || fail "custom key lost"
 
 # Packaged updates apply only to untouched keys; user deletions stay deleted.
@@ -96,7 +96,7 @@ sed -i '/^Comment=/d' "$DESKTOP"
 sed -i 's/^Name=.*/Name=Packaged update/; s/^Categories=.*/Categories=Graphics;/; s/^Comment=.*/Comment=Updated description/' "$APPDIR/usr/share/applications/$APP_ID.desktop"
 printf '\nX-New-Packaged-Key=added\n' >>"$APPDIR/usr/share/applications/$APP_ID.desktop"
 "$APPDIR/AppRun" >/dev/null
-grep -Fxq 'Name=My Labs Graphics' "$DESKTOP" || fail "packaged update erased custom Name"
+grep -Fxq 'Name=My Luigi Creative Studio' "$DESKTOP" || fail "packaged update erased custom Name"
 grep -Fxq 'Categories=Graphics;' "$DESKTOP" || fail "untouched metadata not updated"
 grep -q '^Comment=' "$DESKTOP" && fail "user deletion undone"
 grep -Fxq 'X-New-Packaged-Key=added' "$DESKTOP" || fail "new packaged key missing"
@@ -129,7 +129,7 @@ for invalid in empty garbage missing-exec; do
   case "$invalid" in
     empty) : >"$baseline" ;;
     garbage) printf 'not a desktop entry\n' >"$baseline" ;;
-    missing-exec) printf '[Desktop Entry]\nType=Application\nName=Labs Graphics\n' >"$baseline" ;;
+    missing-exec) printf '[Desktop Entry]\nType=Application\nName=Luigi Creative Studio\n' >"$baseline" ;;
   esac
   sed -i '/^Comment=/d; /^StartupNotify=/d' "$DESKTOP"
   cp "$DESKTOP" "$TMP/before-invalid.desktop"
@@ -201,7 +201,7 @@ rm -rf "$XDG_DATA_HOME"
 #    already launches this AppImage (e.g. AppImageLauncher's appimagekit-*.desktop), AppRun removes
 #    its own duplicate .desktop entry while keeping the hicolor icons installed.
 ext_desktop="$XDG_DATA_HOME/applications/appimagekit-labsgraphics.desktop"
-printf '[Desktop Entry]\nType=Application\nName=Labs Graphics\nExec="%s" %%F\nIcon=%s\n' "$(readlink -f "$APPIMAGE")" "$APP_ID" >"$ext_desktop"
+printf '[Desktop Entry]\nType=Application\nName=Luigi Creative Studio\nExec="%s" %%F\nIcon=%s\n' "$(readlink -f "$APPIMAGE")" "$APP_ID" >"$ext_desktop"
 "$APPDIR/AppRun" >/dev/null || fail "launch with external integrator desktop entry exited non-zero"
 [[ ! -e "$DESKTOP" ]] || fail "duplicate desktop entry kept alongside external integrator entry"
 [[ -f "$ext_desktop" ]] || fail "external integrator desktop entry removed"
@@ -223,7 +223,7 @@ DESKTOPINTEGRATION=AppImageLauncher "$APPDIR/AppRun" >/dev/null || fail "second 
 [[ "$before" = "$(stat -c %i "$DESKTOP")" ]] || fail "desktop entry rewritten under DESKTOPINTEGRATION although unchanged"
 # A real integrator entry still wins, including when DESKTOPINTEGRATION is also set (#3623).
 ext_desktop="$XDG_DATA_HOME/applications/appimagekit-labsgraphics.desktop"
-printf '[Desktop Entry]\nType=Application\nName=Labs Graphics\nExec="%s" %%F\nIcon=%s\n' "$(readlink -f "$APPIMAGE")" "$APP_ID" >"$ext_desktop"
+printf '[Desktop Entry]\nType=Application\nName=Luigi Creative Studio\nExec="%s" %%F\nIcon=%s\n' "$(readlink -f "$APPIMAGE")" "$APP_ID" >"$ext_desktop"
 DESKTOPINTEGRATION=AppImageLauncher "$APPDIR/AppRun" >/dev/null || fail "launch with integrator entry and DESKTOPINTEGRATION exited non-zero"
 [[ ! -e "$DESKTOP" ]] || fail "duplicate desktop entry kept when an integrator entry exists"
 [[ -f "$ext_desktop" ]] || fail "external integrator desktop entry removed"
@@ -263,7 +263,7 @@ rm -rf "$XDG_DATA_HOME"
 am_desktop="$XDG_DATA_HOME/applications/labsgraphics-AM.desktop"
 printf '[Desktop Entry]
 Type=Application
-Name=Labs Graphics
+Name=Luigi Creative Studio
 Exec=labsgraphics %%F
 Icon=%s
 ' "$APP_ID" >"$am_desktop"

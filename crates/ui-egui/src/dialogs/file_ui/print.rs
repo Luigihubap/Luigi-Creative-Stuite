@@ -224,7 +224,7 @@ pub(super) fn sections(fields: &DialogFields) -> Vec<PrintSection> {
                     choice(
                         &[
                             ("printerManages", tl!("Printer Manages Colors")),
-                            ("labsgraphicsManages", tl!("Labs Graphics Manages Colors")),
+                            ("labsgraphicsManages", tl!("Luigi Creative Studio Manages Colors")),
                             ("noColorManagement", tl!("No Color Management")),
                         ],
                         "printerManages",

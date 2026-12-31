@@ -23,6 +23,7 @@ fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     ui.add_space(6.0);
     if tab == 0 {
         if paint::SIGNATURE_PAINT {
+            super::skin_smudge::section(app, ui);
             super::knife_portrait::button(app, ui);
             quick_paint(app, ui);
             super::background_studio::section(app, ui);

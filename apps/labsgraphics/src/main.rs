@@ -1,9 +1,9 @@
-//! Labs Graphics desktop app.
+//! Luigi Creative Studio desktop app.
 //!
 //! Usage: `labsgraphics [options] [--] [files…]`; `labsgraphics --help` lists the options, which are
 //! declared, with what makes a usage error (exit status 2), in `launch_args`.
 //!
-//! On Windows and Linux a launch hands its files to the Labs Graphics that is already running (new
+//! On Windows and Linux a launch hands its files to the Luigi Creative Studio that is already running (new
 //! tabs in its window) and exits; `--new-instance` starts a separate copy instead, as does any
 //! `--control` launch (see `single_instance`).
 //!
@@ -91,7 +91,7 @@ fn title_bar_pref(prefs: &labsgraphics_engine::prefs::Preferences) -> TitleBarPr
 /// The automation roots: `--automation-read-root` / `--automation-write-root` (or their
 /// variables) win; a direction without one takes Preferences › AI Integrations' folder, and with
 /// that empty too the channel's default agent folder: stable uses
-/// `Documents/ArtCraft/Agents/Labs Graphics`; Nightly uses its private profile's `AgentFiles`.
+/// `Documents/ArtCraft/Agents/Luigi Creative Studio`; Nightly uses its private profile's `AgentFiles`.
 /// It is created only when first used (`AgentSettings::folders_with`). A flag's
 /// root that can't be opened stops the launch (exit status 2) as before. A preference's root that
 /// can't be opened, or isn't an absolute path (it would depend on the folder the app was started
@@ -119,8 +119,8 @@ fn automation_workspace_for_profile(
     automation_workspace_in(flags, prefs, default.as_deref())
 }
 
-/// The app's name in its default agent folder, `Documents/ArtCraft/Agents/Labs Graphics`.
-const AGENT_APP_NAME: &str = "Labs Graphics";
+/// The app's name in its default agent folder, `Documents/ArtCraft/Agents/Luigi Creative Studio`.
+const AGENT_APP_NAME: &str = "Luigi Creative Studio";
 
 /// [`automation_workspace`] with `default` as the default agent folder (tests use a temporary one).
 fn automation_workspace_in(
@@ -193,7 +193,7 @@ fn native_options(frame: &Frame) -> eframe::NativeOptions {
     eframe::NativeOptions {
         viewport: window_policy::apply(viewport, frame),
         centered: true,
-        // Labs Graphics owns its fallback fonts (`cjk_fonts`, craft-fonts): eframe's system-font
+        // Luigi Creative Studio owns its fallback fonts (`cjk_fonts`, craft-fonts): eframe's system-font
         // provider would compete with it and make glyph choice machine-dependent (#8512).
         system_font_fallback: false,
         // eframe saves native window geometry and egui panel/window sizes on exit.
@@ -205,7 +205,7 @@ fn native_options(frame: &Frame) -> eframe::NativeOptions {
 }
 
 /// The window eframe restores from `ui.ron`, corrected before it is created: at least the
-/// minimum size, and never full screen. Labs Graphics always starts in Standard Screen Mode, but
+/// minimum size, and never full screen. Luigi Creative Studio always starts in Standard Screen Mode, but
 /// eframe also saves and restores full screen, and a window closed in a full-screen mode is
 /// saved full screen and maximized at once: the overlap the window's screen-mode sequence
 /// (`AppShell`'s `ScreenModeFollow`) keeps apart at run time. [OBSERVED 2026-10-12, Windows 11] Restored that way, View › Screen Mode ›
@@ -216,7 +216,7 @@ fn restored_window(builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
 
 /// Grow a restored window that is smaller than the minimum size, keeping its centre. On
 /// Windows, eframe saves a minimized window's size (160 pt wide, 64 pt tall once eframe has
-/// clamped it), and the minimum size isn't applied to a restored one: Labs Graphics then reopened
+/// clamped it), and the minimum size isn't applied to a restored one: Luigi Creative Studio then reopened
 /// as a 160 × 64 strip on every launch.
 fn at_least_min_size(mut builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
     let (Some(size), Some(min)) = (builder.inner_size, builder.min_inner_size) else { return builder };
@@ -233,16 +233,16 @@ fn at_least_min_size(mut builder: egui::ViewportBuilder) -> egui::ViewportBuilde
 fn attach_log_file(logger: Option<&'static logging::AppLogger>) {
     if let (Some(logger), Some(dir)) = (logger, services::config_dir()) {
         match logger.attach_dir(&dir.join("logs")) {
-            Ok(path) => log::info!("Labs Graphics {}, log file {}", labsgraphics_engine::build_info::long_version(), path.display()),
+            Ok(path) => log::info!("Luigi Creative Studio {}, log file {}", labsgraphics_engine::build_info::long_version(), path.display()),
             // Standard error only by now (`attach_dir` gave up on the file); unlike `eprintln!`, never panics.
             Err(e) => log::warn!("no log file: {e}"),
         }
     }
 }
 
-/// One Labs Graphics per user (#3708). Only with the per-user settings folder (a portable copy's may
+/// One Luigi Creative Studio per user (#3708). Only with the per-user settings folder (a portable copy's may
 /// be shared between users), and not for automation, `--new-instance` or per-process options.
-/// `Break` when the files were handed to the running Labs Graphics and this launch is done.
+/// `Break` when the files were handed to the running Luigi Creative Studio and this launch is done.
 #[cfg(not(target_os = "macos"))]
 fn claim_single_instance(
     files: &[String],
@@ -268,7 +268,7 @@ fn claim_single_instance(
     };
     match (single_instance::skip_reason(&context), services::config_dir()) {
         (Some(reason), _) => {
-            log::info!("running as a separate Labs Graphics: {reason}");
+            log::info!("running as a separate Luigi Creative Studio: {reason}");
             Continue(None)
         }
         (None, None) => Continue(None),
@@ -276,12 +276,12 @@ fn claim_single_instance(
             let paths: Vec<String> = files.iter().map(|f| single_instance::absolute(f)).collect();
             match single_instance::claim(&dir, &paths) {
                 single_instance::Launch::Forwarded => {
-                    log::info!("handed {} file(s) to the running Labs Graphics", paths.len());
+                    log::info!("handed {} file(s) to the running Luigi Creative Studio", paths.len());
                     Break(())
                 }
                 single_instance::Launch::Primary(primary) => Continue(Some(primary)),
                 single_instance::Launch::Standalone(reason) => {
-                    log::warn!("starting a separate Labs Graphics: {reason}");
+                    log::warn!("starting a separate Luigi Creative Studio: {reason}");
                     Continue(None)
                 }
             }
@@ -423,25 +423,25 @@ fn initialize_nightly_process_identity() -> Result<(), process_identity::Identit
 /// Whether a refusal may also open a native message box. Standard error always carries the reason;
 /// this only adds a box where one renders without the app's event loop. Never on macOS: rfd's alert
 /// there needs the AppKit run loop this start has not reached, so a refused nightly launch hangs in
-/// an invisible modal instead of exiting (GridCraft Mac smoke, 2026-11-26). Labs Graphics's own Mac
+/// an invisible modal instead of exiting (GridCraft Mac smoke, 2026-11-26). Luigi Creative Studio's own Mac
 /// smoke passed, so this is preventive here.
 fn refusal_dialog(flavor: build_flavor::BuildFlavor, desktop_session: bool, macos: bool) -> bool {
     build_flavor::needs_native_error(flavor, desktop_session) && !macos
 }
 
 fn report_launch_profile_error(error: &str) {
-    eprintln!("Labs Graphics launch profile: {error}");
+    eprintln!("Luigi Creative Studio launch profile: {error}");
     let desktop_session = cfg!(windows)
         || cfg!(target_os = "macos")
         || (cfg!(target_os = "linux") && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(|key| std::env::var_os(key).is_some_and(|v| !v.is_empty())));
     if refusal_dialog(build_flavor::COMPILED, desktop_session, cfg!(target_os = "macos")) {
         if let Err(error) = initialize_nightly_process_identity() {
-            eprintln!("Labs Graphics launch profile: {error}");
+            eprintln!("Luigi Creative Studio launch profile: {error}");
             return;
         }
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let _ = rfd::MessageDialog::new()
-            .set_title("Labs Graphics Nightly")
+            .set_title("Luigi Creative Studio Nightly")
             .set_description(error)
             .set_level(rfd::MessageLevel::Error)
             .set_buttons(rfd::MessageButtons::Ok)
@@ -457,7 +457,7 @@ fn prepare_launch() -> Option<Vec<std::ffi::OsString>> {
     // --version`: answered before root validation, process identity, IPC or any window.
     if build_flavor::COMPILED == build_flavor::BuildFlavor::NightlyV1 && (build_flavor::version_query(&argv) || launch_profile::version_query(&argv)) {
         use std::io::Write as _;
-        let _ = writeln!(std::io::stdout(), "Labs Graphics {}", build_flavor::version(build_flavor::COMPILED, env!("PHOTOCRAFT_BUILT_VERSION")));
+        let _ = writeln!(std::io::stdout(), "Luigi Creative Studio {}", build_flavor::version(build_flavor::COMPILED, env!("PHOTOCRAFT_BUILT_VERSION")));
         return None;
     }
     let early = launch_profile::parse_startup(argv, std::env::var_os("PHOTOCRAFT_GPU_STARTUP_FAILURE").is_some())
@@ -505,7 +505,7 @@ fn main() -> eframe::Result {
         && let Some(done) = craft_update::self_update::finish(&labsgraphics_ui_egui::UPDATE_APP, &std::env::args_os().skip(1).collect::<Vec<_>>())
     {
         if let Err(e) = done {
-            eprintln!("Labs Graphics update helper failed: {e}");
+            eprintln!("Luigi Creative Studio update helper failed: {e}");
             std::process::exit(1);
         }
         return Ok(());
@@ -544,7 +544,7 @@ fn main() -> eframe::Result {
     if gpu_startup::adapter_override_is_process_specific(std::env::var("PHOTOCRAFT_GPU_ADAPTER").ok().as_deref(), rendering_mode, gpu_startup::ADAPTER_CHOICE) {
         launch_options.push(launch_args::PerProcess::GpuAdapterEnv);
     }
-    // One Labs Graphics per user (#3708): files opened from Explorer or a file manager while it runs
+    // One Luigi Creative Studio per user (#3708): files opened from Explorer or a file manager while it runs
     // become tabs in its window. Lives until the event loop returns, then `shutdown` lets the next
     // launch become the primary.
     #[cfg(not(target_os = "macos"))]
@@ -910,16 +910,16 @@ fn main() -> eframe::Result {
                 use labsgraphics_ui_egui::i18n;
                 let message = if previous_nightly_unclean {
                     i18n::t(
-                        "The previous Labs Graphics Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent.",
+                        "The previous Luigi Creative Studio Nightly session did not finish normally. You can report a problem from About. No diagnostics have been sent.",
                     )
                 } else {
                     i18n::t(
-                        "Labs Graphics Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable.",
+                        "Luigi Creative Studio Nightly could not record session health in its private profile. You can still edit, but abnormal-exit detection is unavailable.",
                     )
                 };
                 labsgraphics_ui_egui::notices::post(
                     &mut app,
-                    i18n::t("Labs Graphics Nightly"),
+                    i18n::t("Luigi Creative Studio Nightly"),
                     vec![message.to_owned()],
                     craft::theme::variant::Tone::Neutral,
                     None,
@@ -1001,7 +1001,7 @@ fn main() -> eframe::Result {
     // file to attach (#7643). A terminal or automation launch can read standard error or the
     // exit status instead, so it keeps the silent exit.
     if let Err(error) = &result {
-        log::error!("Labs Graphics could not start: {error}");
+        log::error!("Luigi Creative Studio could not start: {error}");
         if startup_report::needs_dialog(control_port.is_some()) {
             startup_report::show(&error.to_string(), &started_renderer, started_note.as_deref(), logger.and_then(logging::AppLogger::path).as_deref());
         }
@@ -1096,7 +1096,7 @@ mod tests {
             .with_fullscreen(true)
             .with_maximized(true);
         let opened = hook(saved);
-        assert_eq!(opened.fullscreen, Some(false), "Standard Screen Mode is where Labs Graphics starts");
+        assert_eq!(opened.fullscreen, Some(false), "Standard Screen Mode is where Luigi Creative Studio starts");
         assert_eq!(opened.maximized, Some(true), "the rest of the saved geometry is kept");
         assert_eq!(opened.inner_size, Some(egui::vec2(2560.0, 1392.0)));
     }
@@ -1286,7 +1286,7 @@ mod tests {
     fn nightly_agent_workspace_uses_its_private_profile_not_stable_documents() {
         let dir = temp_dir("nightly-agent-roots");
         let private = dir.join("nightly profile");
-        let stable = dir.join("redirected Documents/ArtCraft/Agents/Labs Graphics");
+        let stable = dir.join("redirected Documents/ArtCraft/Agents/Luigi Creative Studio");
         std::fs::create_dir_all(&private).unwrap();
         std::fs::create_dir_all(&stable).unwrap();
         std::fs::write(stable.join("existing-document"), b"stable document bytes").unwrap();
@@ -1310,7 +1310,7 @@ mod tests {
     #[test]
     fn stable_agent_workspace_preserves_the_resolved_default_folder() {
         let dir = temp_dir("stable-agent-roots");
-        let stable = dir.join("redirected Documents/ArtCraft/Agents/Labs Graphics");
+        let stable = dir.join("redirected Documents/ArtCraft/Agents/Luigi Creative Studio");
         let (ws, warning) = super::automation_workspace_for_profile(
             &flags(None, None),
             &craft::automation::agents::AgentSettings::default(),

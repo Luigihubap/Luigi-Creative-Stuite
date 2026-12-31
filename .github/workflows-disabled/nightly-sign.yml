@@ -1,4 +1,4 @@
-name: Labs Graphics release-ref nightly signer
+name: Luigi Creative Studio release-ref nightly signer
 
 # Enabled for supervised manual dispatch on the dedicated nightly-signer branch, which only ever
 # fast-forwards to reviewed main commits (never the stable release branch).

@@ -1,5 +1,5 @@
 //! The Star Tool (#11377): in the shape slot between Polygon and Line, on U, and a drag makes a
-//! live star shape layer with Labs Graphics's star defaults (5 points, star ratio 0.5).
+//! live star shape layer with Luigi Creative Studio's star defaults (5 points, star ratio 0.5).
 
 use egui::{Key, Modifiers};
 use labsgraphics_doc::{Color, Fill, LayerContent, LiveShape, ShapeLayer};

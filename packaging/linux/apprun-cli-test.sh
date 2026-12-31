@@ -6,10 +6,10 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 test_dir="$(mktemp -d)"
 trap 'rm -rf "$test_dir"' EXIT
-app_dir="$test_dir/Labs Graphics test.AppDir"
+app_dir="$test_dir/Luigi Creative Studio test.AppDir"
 mkdir -p "$app_dir/usr/bin" "$app_dir/usr/share/applications"
 cp "$HERE/AppRun" "$app_dir/AppRun"
-printf '[Desktop Entry]\nType=Application\nName=Labs Graphics\nExec=labsgraphics %%F\n' \
+printf '[Desktop Entry]\nType=Application\nName=Luigi Creative Studio\nExec=labsgraphics %%F\n' \
   >"$app_dir/usr/share/applications/ai.storyteller.labsgraphics.desktop"
 cat >"$app_dir/usr/bin/labsgraphics" <<'EOF'
 #!/bin/sh
@@ -32,7 +32,7 @@ case "${1:-}" in
 esac
 EOF
 chmod +x "$app_dir/AppRun" "$app_dir/usr/bin/labsgraphics" "$app_dir/usr/bin/labsgraphics-cli"
-export APPIMAGE="$test_dir/Labs Graphics test.AppImage"
+export APPIMAGE="$test_dir/Luigi Creative Studio test.AppImage"
 : >"$APPIMAGE"
 export ARGV0="$APPIMAGE"
 export XDG_DATA_HOME="$test_dir/data"

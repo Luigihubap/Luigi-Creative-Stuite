@@ -35,7 +35,7 @@ pub(crate) fn open(app: &mut LabsGraphicsApp, kind: ShapeKind, at: Point) -> Opt
     let dialog = CreateShapeDialog::new(options);
     // Create Ellipse's range alert carries the dialog's own title, "Create Ellipse", as the reference's does (#13230).
     // The other kinds' alerts weren't measured and keep the app's name.
-    let dialog = if kind == ShapeKind::Ellipse { dialog } else { dialog.alert_title(tl!("Labs Graphics")) };
+    let dialog = if kind == ShapeKind::Ellipse { dialog } else { dialog.alert_title(tl!("Luigi Creative Studio")) };
     Some(app.framework.dialogs.open(dialog))
 }
 

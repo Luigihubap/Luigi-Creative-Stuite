@@ -44,7 +44,7 @@ fn a_family_font_gets_the_installed_postscript_name() {
     // layout still matches the requested weight instead of a nearby face's.
     apply_char_props(&mut style, &json!({"weight": 650}));
     assert!(style.postscript_name.is_none(), "{:?}", style.postscript_name);
-    // A family Labs Graphics does not have keeps no name; the export falls back as before.
+    // A family Luigi Creative Studio does not have keeps no name; the export falls back as before.
     let mut absent = CharStyle { font_family: "No Such Family 123".into(), ..Default::default() };
     apply_char_props(&mut absent, &json!({"font": "No Such Family 123"}));
     assert!(absent.postscript_name.is_none());

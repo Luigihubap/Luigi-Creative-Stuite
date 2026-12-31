@@ -33,8 +33,8 @@ pub(super) fn load_source(app: &mut LabsGraphicsApp, name: &str, params: Value) 
         let note = crate::i18n::trn(
             crate::i18n::current(),
             unsupported as u64,
-            "{n} step has no Labs Graphics equivalent yet",
-            "{n} steps have no Labs Graphics equivalent yet",
+            "{n} step has no Luigi Creative Studio equivalent yet",
+            "{n} steps have no Luigi Creative Studio equivalent yet",
         );
         let template = "{message} ({note})";
         crate::i18n::fmt(tl!(template), &[("message", &loaded), ("note", &note)])
@@ -125,7 +125,7 @@ pub(super) fn load_dialog(app: &mut LabsGraphicsApp) -> Result<Value, String> {
         let files = crate::i18n::trn(lang, loaded as u64, "{n} action file loaded", "{n} action files loaded");
         let mut notes = vec![crate::i18n::trn(lang, actions as u64, "{n} action", "{n} actions")];
         if unsupported > 0 {
-            notes.push(crate::i18n::trn(lang, unsupported as u64, "{n} step has no Labs Graphics equivalent yet", "{n} steps have no Labs Graphics equivalent yet"));
+            notes.push(crate::i18n::trn(lang, unsupported as u64, "{n} step has no Luigi Creative Studio equivalent yet", "{n} steps have no Luigi Creative Studio equivalent yet"));
         }
         notes.extend(replaced);
         if !errors.is_empty() {

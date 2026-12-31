@@ -10,7 +10,7 @@
 //! by the exact `XRANDR_name` metadata; cloned outputs get a profile only when every output has
 //! the same ICC bytes. Native Wayland, including Xwayland windows opened from a Wayland session,
 //! reports no display profiles: eframe/winit has no safe way to set the app surface's Wayland
-//! image description, so applying the output ICC in Labs Graphics could double-transform it.
+//! image description, so applying the output ICC in Luigi Creative Studio could double-transform it.
 //! Other platforms report no displays (sRGB, or the profile chosen in Color Settings).
 
 use std::sync::mpsc::Receiver;

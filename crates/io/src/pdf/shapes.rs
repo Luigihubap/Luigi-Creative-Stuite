@@ -4,7 +4,7 @@ use craft_pdf::write_raster::{ContentFillRule, ContentPath, ContentStroke, Devic
 use labsgraphics_color::ColorMode;
 use labsgraphics_doc::{Fill, FillRule, LineCap, LineJoin, PathOp, ShapeLayer, StrokeAlign};
 
-/// Convert a directly representable Labs Graphics shape to neutral vector geometry.
+/// Convert a directly representable Luigi Creative Studio shape to neutral vector geometry.
 pub(super) fn shape_content(layer: &ShapeLayer, mode: ColorMode) -> Option<ContentPath> {
     if layer.has_soft_mask() || layer.path.inverted || layer.path.subpaths.len() != 1 {
         return None;

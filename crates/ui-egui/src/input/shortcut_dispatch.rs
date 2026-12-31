@@ -58,9 +58,9 @@ pub fn take_log(ctx: &egui::Context) -> Vec<(String, Outcome)> {
     ctx.data_mut(|d| d.remove_temp::<Vec<(String, Outcome)>>(log_id())).unwrap_or_default()
 }
 
-/// The framework command a Labs Graphics command is: the runtime's own command carries out the row
+/// The framework command a Luigi Creative Studio command is: the runtime's own command carries out the row
 /// (the chrome toggles, the canvas's view commands, the momentary tools), and the user's keys for the
-/// Labs Graphics id bind it.
+/// Luigi Creative Studio id bind it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Bridged {
     /// A command the document canvas runs on its view.
@@ -69,9 +69,9 @@ pub(crate) enum Bridged {
     Chrome(ChromeCommand),
     /// A tool in effect while its key is held.
     Momentary(MomentaryCommands),
-    /// A framework edit command that owns the chord of a Labs Graphics action; Labs Graphics runs the action when it fires.
+    /// A framework edit command that owns the chord of a Luigi Creative Studio action; Luigi Creative Studio runs the action when it fires.
     Edit(EditCommands),
-    /// A Layers panel stacking command that owns the chord of a `layer.arrange.*` action; Labs Graphics runs the
+    /// A Layers panel stacking command that owns the chord of a `layer.arrange.*` action; Luigi Creative Studio runs the
     /// action when it fires.
     Stack(LayersPanelCommands),
     /// A Swatches panel menu command under the id the engine's command of that name has; the panel runs it
@@ -99,9 +99,9 @@ impl Bridged {
     }
 }
 
-/// Labs Graphics's commands the craft runtime carries out, with the framework command each one is. Their
+/// Luigi Creative Studio's commands the craft runtime carries out, with the framework command each one is. Their
 /// keys reach the runtime as keymap overrides ([`overrides`]) and the menu bar's rows fire them. App code (the menus
-/// Labs Graphics runs, action steps, automation) asks the active document's canvas for a view row's command
+/// Luigi Creative Studio runs, action steps, automation) asks the active document's canvas for a view row's command
 /// (`actions::runner::run_view`), which journals it; the other rows it fires through [`fire_bridged`]. The action
 /// recorder records the view commands a canvas ran from the runtime ([`record_view_commands`]). They are not rows of
 /// [`catalog`]: the runtime defines them.
@@ -124,7 +124,7 @@ pub(crate) const RUNTIME_COMMANDS: &[(&str, Bridged)] = &[
     ("tools.temporary.zoomIn", Bridged::Momentary(MomentaryCommands::ZoomIn)),
     ("tools.temporary.zoomOut", Bridged::Momentary(MomentaryCommands::ZoomOut)),
     ("select.all", Bridged::Edit(EditCommands::SelectAll)),
-    // The ids the framework's sets give these commands are Labs Graphics's own ids, so the engine's rows of the same
+    // The ids the framework's sets give these commands are Luigi Creative Studio's own ids, so the engine's rows of the same
     // names are not catalog rows either.
     ("edit.undo", Bridged::Edit(EditCommands::Undo)),
     ("edit.redo", Bridged::Edit(EditCommands::Redo)),
@@ -157,7 +157,7 @@ fn bridged_commands() -> &'static [(CommandRef, &'static str, Bridged)] {
     TABLE.get_or_init(|| RUNTIME_COMMANDS.iter().map(|(id, bridged)| (bridged.command(), *id, *bridged)).collect())
 }
 
-/// The Labs Graphics id and bridge row of a framework command, if a row bridges it.
+/// The Luigi Creative Studio id and bridge row of a framework command, if a row bridges it.
 fn bridge_of(command: &CommandRef) -> Option<(&'static str, Bridged)> {
     bridged_commands().iter().find(|(bridged, _, _)| bridged == command).map(|(_, id, bridged)| (*id, *bridged))
 }
@@ -197,7 +197,7 @@ pub(crate) fn is_screen_mode(id: &str) -> bool {
     RUNTIME_COMMANDS.iter().any(|(row, bridged)| *row == id && matches!(bridged, Bridged::ScreenMode(_)))
 }
 
-/// The Labs Graphics row of a screen-mode command of the shell: the command gate judges the framework command as the
+/// The Luigi Creative Studio row of a screen-mode command of the shell: the command gate judges the framework command as the
 /// menus judge that row.
 pub(crate) fn screen_mode_row(command: &CommandRef) -> Option<&'static str> {
     // The command gate asks this for every command a pass resolves: only the screen-mode rows build their command.
@@ -368,7 +368,7 @@ pub(crate) fn keymap_command(id: &str) -> CommandRef {
     CommandRef::new(crate::menus::panel_alias(id).unwrap_or(id))
 }
 
-/// The rows of the commands the runtime defines ([`RUNTIME_COMMANDS`]) under their Labs Graphics ids, as the engine's
+/// The rows of the commands the runtime defines ([`RUNTIME_COMMANDS`]) under their Luigi Creative Studio ids, as the engine's
 /// catalog gives them with their default keys. The Keyboard Shortcuts dialog and a `.kys` import edit them with the
 /// rows of [`command_rows`]; the runtime's own catalog holds them under the framework commands.
 pub(crate) fn bridged_rows() -> Vec<CommandDef> {
@@ -395,8 +395,8 @@ pub(crate) fn catalog(rows: Vec<CommandDef>, generation: u64) -> Option<AppCatal
 
 /// The user's bindings for the runtime's keymap: Edit › Keyboard Shortcuts changes (`prefs.shortcuts`,
 /// `prefs.alternate_shortcuts`), the panel alias rule (#1272), and each row of [`RUNTIME_COMMANDS`] with its
-/// effective keys, so the framework command carries Labs Graphics's keys. The pane moves stay unbound
-/// (`app::framework`: Labs Graphics binds F6 and Shift+F6). `rows` are the app's catalog rows ([`command_rows`]).
+/// effective keys, so the framework command carries Luigi Creative Studio's keys. The pane moves stay unbound
+/// (`app::framework`: Luigi Creative Studio binds F6 and Shift+F6). `rows` are the app's catalog rows ([`command_rows`]).
 pub(crate) fn overrides(app: &LabsGraphicsApp, rows: &[CommandDef]) -> Overrides {
     let prefs = app.session.prefs();
     // PLAN: `keymap_defs::prefs_overrides` is top-w20's tp.PT25 row, assumed as `prefs_overrides(&Preferences) -> Overrides`.
@@ -551,7 +551,7 @@ pub(crate) fn fire_bridged(ctx: &egui::Context, id: &str) -> Option<bool> {
 }
 
 /// Records each view row of [`RUNTIME_COMMANDS`] a canvas ran from the runtime since the last frame, by its chord or its
-/// menu-bar row, as Labs Graphics's view command: an action being recorded gets `view.fitOnScreen` for ⌘0 and for the menu
+/// menu-bar row, as Luigi Creative Studio's view command: an action being recorded gets `view.fitOnScreen` for ⌘0 and for the menu
 /// item alike. The ones app code asked for (`run_view`) never reach the runtime and are journaled when asked.
 /// The screen-mode rows the shell ran go to the shortcut log only.
 pub(crate) fn record_view_commands(app: &mut LabsGraphicsApp) {
@@ -584,7 +584,7 @@ pub(crate) fn record_chrome_toggles(ctx: &egui::Context, toggles: &[(egui::Viewp
 ///
 /// Per command: the held erase key; the opacity and blend keys (their own rules); a tool letter picks its
 /// group's tool on the press and releases the spring on the key-up; every other command runs on its press only.
-/// A framework command goes to [`crate::app::framework::run_command`], a Labs Graphics id to [`dispatch_as`].
+/// A framework command goes to [`crate::app::framework::run_command`], a Luigi Creative Studio id to [`dispatch_as`].
 pub(crate) fn run_fired(app: &mut LabsGraphicsApp, ctx: &egui::Context, fired: &[Fired]) {
     // A fired command is a command run, as `menus::invoke` counts one: many of these (the opacity and blend keys, the
     // Artboard, Slice and panel commands) change what a settled region shows without going through `invoke`. A key's
@@ -678,7 +678,7 @@ fn pick_tool(app: &mut LabsGraphicsApp, letter: char, step: PickStep, plain: boo
     }
 }
 
-/// Runs the press of a command that is not a tool key: the framework's command sources first, else Labs Graphics's own
+/// Runs the press of a command that is not a tool key: the framework's command sources first, else Luigi Creative Studio's own
 /// through [`dispatch_as`].
 fn run_pressed(app: &mut LabsGraphicsApp, ctx: &egui::Context, f: &Fired) {
     let id = f.command.id.as_str();

@@ -1,5 +1,5 @@
-//! What a click or double-click on a Layers panel thumbnail runs in Labs Graphics: the panel reports
-//! the part and modifiers (`ThumbClick`, `Activate`), Labs Graphics picks the command.
+//! What a click or double-click on a Layers panel thumbnail runs in Luigi Creative Studio: the panel reports
+//! the part and modifiers (`ThumbClick`, `Activate`), Luigi Creative Studio picks the command.
 
 use craft::layers::ui::tree::LayerPart;
 use egui::Modifiers;

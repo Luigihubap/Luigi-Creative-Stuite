@@ -1,6 +1,6 @@
 //! #12708: Add Anchor Point selects, moves and reshapes existing anchors and handles as Direct
 //! Selection does, and a click on a segment still adds an anchor. The overlay reports these edits
-//! (craft-libs#2283); these tests check that Labs Graphics turns them into the right commands and
+//! (craft-libs#2283); these tests check that Luigi Creative Studio turns them into the right commands and
 //! History steps.
 
 use egui::Modifiers;

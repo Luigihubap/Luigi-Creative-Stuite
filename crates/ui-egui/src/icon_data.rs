@@ -2,7 +2,7 @@
 
 use craft::ui::primitives::AppIcons;
 
-/// Labs Graphics's own icon set, registered by `icons::register`. The documents draw with
+/// Luigi Creative Studio's own icon set, registered by `icons::register`. The documents draw with
 /// `stroke-width="2"`.
 pub static PHOTOCRAFT_ICONS: AppIcons = AppIcons::new("labsgraphics", Some(2.0), ICONS);
 

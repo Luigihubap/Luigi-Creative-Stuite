@@ -431,7 +431,7 @@ fn missing_corrupt_or_unknown_tips_fail_when_used_without_panicking() {
 
 #[test]
 fn a_group_file_that_failed_to_load_is_not_overwritten() {
-    // e.g. written by a newer Labs Graphics: skipped on load, so a save must not replace it.
+    // e.g. written by a newer Luigi Creative Studio: skipped on load, so a save must not replace it.
     let mem = MemBackend::default();
     let file = group_file_name("");
     let newer = br#"{"format":"labsgraphics-brush-group","version":2,"group":"","presets":[]}"#.to_vec();

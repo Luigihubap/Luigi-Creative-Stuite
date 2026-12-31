@@ -2,7 +2,7 @@
 //!
 //! Asserts doc-model equality where the PSD encoding is lossless, and that the re-imported
 //! document flattens to the same composite (within 1/255) in every case, so nothing a user made
-//! in Labs Graphics silently disappears or changes when Photoshop opens the file.
+//! in Luigi Creative Studio silently disappears or changes when Photoshop opens the file.
 
 use crate::common;
 

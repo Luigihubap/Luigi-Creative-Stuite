@@ -1,12 +1,12 @@
-//! Labs Graphics's side of agents in the open desktop app: its agent settings as `labsgraphics-cli mcp`
+//! Luigi Creative Studio's side of agents in the open desktop app: its agent settings as `labsgraphics-cli mcp`
 //! reads them from the saved preferences, and whether the person lets agents in now. The switch,
 //! the connection file and the link host are the framework's (`craft::automation::agents`): the
 //! app serves its control channel on loopback while agents may connect and publishes where in its
 //! settings folder, and `labsgraphics-cli mcp` ([`crate::live`]) reads that file on every tool call,
-//! so MCP client configurations never hold a port or a token. Adding Labs Graphics to MCP clients is
+//! so MCP client configurations never hold a port or a token. Adding Luigi Creative Studio to MCP clients is
 //! the ArtCraft Launcher's job (one entry for every Craft app).
 //!
-//! Labs Graphics's bridge uses challenge authentication: the listener proves it holds the token
+//! Luigi Creative Studio's bridge uses challenge authentication: the listener proves it holds the token
 //! before the client sends its own proof, and the token itself is never sent. The connection's
 //! process id identifies the publisher and distinguishes restarts; it does not authenticate the
 //! listener. See [`crate::bridge::BridgeClient`] and `docs/control-protocol.md`.
@@ -26,7 +26,7 @@ pub fn read_integrations(dir: &Path) -> Integrations {
 
 // ---- The agents switch -------------------------------------------------------------------------
 
-/// The id the ArtCraft Launcher's app list names Labs Graphics by.
+/// The id the ArtCraft Launcher's app list names Luigi Creative Studio by.
 pub const LAUNCHER_APP_ID: &str = "labsgraphics";
 
 /// Whether agents may use the open window now ([`agents::agents_allowed`]): with the suite's

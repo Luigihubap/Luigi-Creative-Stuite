@@ -86,7 +86,7 @@ fn screen_motion_blur_retains_input_coverage() {
     assert!(error <= PASS_TOL, "Screen/Motion Blur error {error}, {bad}% pixels exceed 2/255");
 }
 
-/// Re-render every Photoshop oracle in the corpus with Labs Graphics's filters and compare it with Photoshop's own merged composite.
+/// Re-render every Photoshop oracle in the corpus with Luigi Creative Studio's filters and compare it with Photoshop's own merged composite.
 #[test]
 fn photoshop_oracles_rerendered() {
     // Reads the command registry (the smart filters' commands) before any session exists.

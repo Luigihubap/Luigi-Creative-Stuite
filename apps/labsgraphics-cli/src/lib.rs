@@ -1,4 +1,4 @@
-//! Headless Labs Graphics command line. `run` is the whole program, so it can be
+//! Headless Luigi Creative Studio command line. `run` is the whole program, so it can be
 //! tested in-process as well as through the binary.
 
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
@@ -46,7 +46,7 @@ where
         let text = arg.to_string_lossy();
         text == "--launch-profile" || text == "--profile-root" || text.starts_with("--launch-profile=") || text.starts_with("--profile-root=")
     }) {
-        let _ = writeln!(err, "nightly-v1 is supported only by the Labs Graphics desktop launcher protocol");
+        let _ = writeln!(err, "nightly-v1 is supported only by the Luigi Creative Studio desktop launcher protocol");
         return 2;
     }
 

@@ -1,5 +1,5 @@
 //! Paint.NET PDN3 import. File parsing and pixel decompression live in `craft-pdn`;
-//! this module maps its neutral document structures into Labs Graphics's layer model.
+//! this module maps its neutral document structures into Luigi Creative Studio's layer model.
 
 use labsgraphics_color::{BlendMode, ColorMode, PixelFormat, SampleType};
 use labsgraphics_doc::{Document, Layer, LayerContent};

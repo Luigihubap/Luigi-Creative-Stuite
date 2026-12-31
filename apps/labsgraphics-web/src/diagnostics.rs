@@ -67,7 +67,7 @@ pub fn is_trap(name: &str, message: &str) -> bool {
 /// bounds` is not among them: it is a bug.
 const OUT_OF_MEMORY: [&str; 3] = ["unreachable", "could not allocate memory", "out of memory"];
 
-/// The line under "Labs Graphics stopped": a captured panic means an internal error; a trap with no
+/// The line under "Luigi Creative Studio stopped": a captured panic means an internal error; a trap with no
 /// panic before it is out of memory when its message says so (or says nothing), and otherwise
 /// unexpected.
 pub fn detail(panic: Option<&str>, trap_message: &str) -> String {

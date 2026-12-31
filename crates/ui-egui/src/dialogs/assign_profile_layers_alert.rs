@@ -14,7 +14,7 @@ use crate::LabsGraphicsApp;
 /// Its "Don't show again", under `Preferences::dialogs`.
 pub const PREF: &str = "edit.assignProfile.layers";
 
-/// Labs Graphics's own wording of the reference application's warning.
+/// Luigi Creative Studio's own wording of the reference application's warning.
 const QUESTION: &str = "Giving the document another profile can change how its layers look. Assign a profile anyway?";
 
 /// The tag of the open question.

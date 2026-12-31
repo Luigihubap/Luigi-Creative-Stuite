@@ -1,4 +1,4 @@
-//! The Labs Graphics engine's painting commands: brushes, the Mixer Brush, erasers, retouching tools,
+//! The Luigi Creative Studio engine's painting commands: brushes, the Mixer Brush, erasers, retouching tools,
 //! fills, gradients, red eye, color samplers, stamps and the Move tool's layer picking.
 //!
 //! Built on [`labsgraphics_engine_core`]; [`install`] installs core's commands and this crate's, and

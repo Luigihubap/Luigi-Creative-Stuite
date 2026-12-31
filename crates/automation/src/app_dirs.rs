@@ -1,4 +1,4 @@
-//! Where Labs Graphics keeps its per-user data, resolved the same way by the desktop app and
+//! Where Luigi Creative Studio keeps its per-user data, resolved the same way by the desktop app and
 //! `labsgraphics-cli` (which finds the app's agent connection file there, see [`crate::agent_link`]).
 //!
 //! In order:

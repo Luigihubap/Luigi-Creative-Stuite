@@ -1,5 +1,5 @@
 //! The versions of what the shell's slots, the docked panels and the document area show (#16118). The shell replays
-//! a slot, and Labs Graphics's views a panel body or the document area, while its version holds and no input reaches it:
+//! a slot, and Luigi Creative Studio's views a panel body or the document area, while its version holds and no input reaches it:
 //! the frame adds its last run again instead of running every control in it. The title bar, the options bar and the
 //! status bar are the shell's versioned slots ([`title_bar`], [`options_bar`], [`status_bar`]); each panel body and
 //! the document area is a `MemoView` whose key is its version. A version covers the app data its region shows that

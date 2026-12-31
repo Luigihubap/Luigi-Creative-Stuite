@@ -1,4 +1,4 @@
-//! Labs Graphics's driver over its one framework [`ScreenPick`]: every screen colour pick, from the
+//! Luigi Creative Studio's driver over its one framework [`ScreenPick`]: every screen colour pick, from the
 //! Color Picker dialog and from colour popovers, runs through these functions. The capture, the
 //! capture windows, the loupe and the pixel mapping are the framework's
 //! (`craft::color_ui::ui::{ScreenPick, ScreenColorPicker}`).
@@ -60,7 +60,7 @@ pub fn show(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     if app.screen_pick.busy() {
         app.screen_pick.set_monitor(&app.session.color().monitor());
     }
-    ScreenColorPicker::new(&mut app.screen_pick, "Labs Graphics").show(ui);
+    ScreenColorPicker::new(&mut app.screen_pick, "Luigi Creative Studio").show(ui);
     // The status is taken here rather than in `tick`: the words come from the Env, which needs a
     // `Ui`, and `show` runs after every settle of the pass (tick's and the windows').
     let words = Env::of(ui).words::<ScreenPickerWords>();

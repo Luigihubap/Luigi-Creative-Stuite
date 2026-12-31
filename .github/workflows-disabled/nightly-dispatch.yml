@@ -3,7 +3,7 @@ name: Dispatch release-ref nightly
 # Transport only, never authorization. No checkout, payload parsing or release environment.
 on:
   workflow_run:
-    workflows: [Labs Graphics unsigned nightly]
+    workflows: [Luigi Creative Studio unsigned nightly]
     types: [completed]
     branches: [main]
 

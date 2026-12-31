@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use crate::prefs::{Preferences, normalize_shortcut};
 
 /// The built-in set's name: the default bindings.
-pub const DEFAULTS_NAME: &str = "Labs Graphics Defaults";
+pub const DEFAULTS_NAME: &str = "Luigi Creative Studio Defaults";
 /// Saved sets are small; the cap keeps a hostile settings file or call bounded.
 pub const MAX_SETS: usize = 64;
 /// Longest set name, in characters.
@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn bad_names_sets_and_params_are_errors() {
         let mut p = prefs();
-        for name in ["", "   ", "Labs Graphics defaults", "a\u{7}b", &"x".repeat(65)] {
+        for name in ["", "   ", "Luigi Creative Studio defaults", "a\u{7}b", &"x".repeat(65)] {
             assert!(store(&mut p, &json!({"saveSet": name})).is_err(), "{name:?}");
         }
         assert!(load(&mut p, &json!({"useSet": "Nope"})).is_err());
@@ -359,7 +359,7 @@ mod tests {
         assert!(modified(&p), "activeSet names the set; it doesn't load it");
         load(&mut p, &json!({"useSet": "A"})).unwrap();
         assert!(!modified(&p));
-        store(&mut p, &json!({"activeSet": "Labs Graphics Defaults"})).unwrap();
+        store(&mut p, &json!({"activeSet": "Luigi Creative Studio Defaults"})).unwrap();
         assert_eq!(p.shortcut_set, "");
     }
 

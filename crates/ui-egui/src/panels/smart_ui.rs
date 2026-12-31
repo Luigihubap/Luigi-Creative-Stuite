@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use crate::LabsGraphicsApp;
 
 /// The display name of a smart filter (its command's label without the ellipsis). A Photoshop
-/// filter Labs Graphics doesn't implement shows its own name and is marked as kept as is.
+/// filter Luigi Creative Studio doesn't implement shows its own name and is marked as kept as is.
 pub(crate) fn filter_label(f: &labsgraphics_doc::SmartFilter) -> String {
     let command = f.command.as_str();
     if command == labsgraphics_engine::smart_cmds::UNSUPPORTED_FILTER {

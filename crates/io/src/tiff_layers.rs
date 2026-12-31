@@ -246,7 +246,7 @@ pub(crate) fn import_layered(name: &str, img: &Image, plan: LayeredPlan, ctl: &l
     file.header.channels = u16::try_from(img.layout().channels().saturating_add(added)).map_err(|_| IoError::Unsupported("too many channels".into()))?;
     file.image_data = ImageData::new(Compression::Raw, data);
     // Spot planes are read in Photoshop's polarity (0 = solid ink), as from a PSD. The importer's
-    // rule for PSDs from earlier Labs Graphics versions never applies: those versions stored no
+    // rule for PSDs from earlier Luigi Creative Studio versions never applies: those versions stored no
     // extra samples in a TIFF, and a TIFF with them carries 1053.
     let (mut doc, psd_warnings, _, fatal_error) = psd_to_document_owned(file, ctl, None).ok_or(IoError::Cancelled)?;
     if let Some(error) = fatal_error {
@@ -609,7 +609,7 @@ fn matte_and_drop_alpha(img: &mut Image) -> bool {
     let white_byte: u8 = if cmyk { 0 } else { 255 };
     let white_u16: u16 = if cmyk { 0 } else { u16::MAX };
     let white_f: f32 = if cmyk { 0.0 } else { 1.0 };
-    // Lab's white is L* 100 with a* and b* 0, which Labs Graphics holds mid-range (`(0 + 128) / 255`).
+    // Lab's white is L* 100 with a* and b* 0, which Luigi Creative Studio holds mid-range (`(0 + 128) / 255`).
     let lab = img.layout().is_lab();
     // Out of memory keeps the transparency (the caller warns) rather than aborting the app.
     let mut out = Vec::new();

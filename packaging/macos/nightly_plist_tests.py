@@ -42,7 +42,7 @@ class NightlyMetadata(unittest.TestCase):
             self.assertNotIn(key, rendered)
         self.assertNotEqual(rendered["CFBundleIdentifier"], stable["CFBundleIdentifier"])
         self.assertEqual(rendered["CFBundleIdentifier"], "ai.storyteller.labsgraphics.nightly")
-        self.assertEqual(rendered["CFBundleExecutable"], "Labs Graphics")
+        self.assertEqual(rendered["CFBundleExecutable"], "Luigi Creative Studio")
         self.assertEqual(rendered["LabsGraphicsVersion"], VERSION)
         self.assertEqual(rendered["LabsGraphicsBuildCommit"], COMMIT)
         self.assertTrue(VERSION.startswith(rendered["CFBundleVersion"] + "-nightly."))

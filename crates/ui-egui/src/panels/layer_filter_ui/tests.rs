@@ -1,4 +1,4 @@
-//! The Layers panel filter over Labs Graphics's layers: what the app adds to `listed` (the fill rule,
+//! The Layers panel filter over Luigi Creative Studio's layers: what the app adds to `listed` (the fill rule,
 //! missing links) and the control channel's reading of the criteria (`patched`).
 
 use craft::layers::ui::filter::{EffectKind, FilterBy, FilterKind, LayerAttribute, LayerFilter, SmartKind};

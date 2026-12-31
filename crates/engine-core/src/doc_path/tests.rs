@@ -257,7 +257,7 @@ fn data_sets_and_footage_read_only_followed_files() {
     footage(&mut s, "blue.png").unwrap();
 }
 
-/// A link to a file Labs Graphics can't place (a text or settings file) is never embedded: a saved
+/// A link to a file Luigi Creative Studio can't place (a text or settings file) is never embedded: a saved
 /// PSD would otherwise carry bytes no reader can show as the layer's contents. The layer is
 /// written as pixels; Convert to Embedded and Relink refuse.
 #[test]
@@ -321,7 +321,7 @@ labsgraphics-shared-marker
     }
 }
 
-/// Package copies only linked files Labs Graphics can open: a link to a text file is listed as
+/// Package copies only linked files Luigi Creative Studio can open: a link to a text file is listed as
 /// missing and no copy of it is written into the package's Links folder.
 #[test]
 fn package_copies_only_links_to_images() {

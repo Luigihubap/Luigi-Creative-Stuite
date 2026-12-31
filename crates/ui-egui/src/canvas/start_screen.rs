@@ -1,4 +1,4 @@
-//! The Home screen: the framework start page with Labs Graphics's recent files, links and drop hint, and the Home rule
+//! The Home screen: the framework start page with Luigi Creative Studio's recent files, links and drop hint, and the Home rule
 //! the options bar's button, the rail's Home link and `window.home` share.
 
 use craft::behavior::IconId;
@@ -76,7 +76,7 @@ fn links() -> [StartLink; 2] {
     ]
 }
 
-/// The community pages at the bottom of the Home rail: none for now (Website, Discord and GitHub are removed until Labs Graphics has its own).
+/// The community pages at the bottom of the Home rail: none for now (Website, Discord and GitHub are removed until Luigi Creative Studio has its own).
 fn footer_links() -> [StartLink; 0] {
     []
 }

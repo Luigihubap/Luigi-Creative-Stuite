@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stage the Labs Graphics Nightly-only handoff for the Arch packager.
+# Stage the Luigi Creative Studio Nightly-only handoff for the Arch packager.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

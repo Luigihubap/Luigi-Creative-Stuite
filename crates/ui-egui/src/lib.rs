@@ -1,4 +1,4 @@
-//! Labs Graphics's first UI shell, built on egui/eframe.
+//! Luigi Creative Studio's first UI shell, built on egui/eframe.
 //!
 //! This crate is deliberately thin. Every action goes through
 //! [`labsgraphics_engine::Session::execute`], and all UI state lives in [`state::UiState`] (plain
@@ -9,7 +9,7 @@
 #![recursion_limit = "256"]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
-/// Labs Graphics as craft-update knows it, with its 128 px icon and accent colour: the update
+/// Luigi Creative Studio as craft-update knows it, with its 128 px icon and accent colour: the update
 /// prompt shows both, and an AppImage's menu entry gets the icon.
 #[cfg(not(target_arch = "wasm32"))]
 pub const UPDATE_APP: craft::update::app::App = craft::update::app::App {

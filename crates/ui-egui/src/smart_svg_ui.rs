@@ -102,7 +102,7 @@ pub(crate) fn intercept(app: &mut LabsGraphicsApp, id: &str, params: &Value) -> 
         return None;
     }
     let doc = st.doc.id;
-    // Contents already open in Labs Graphics's own editor: the engine switches to that document.
+    // Contents already open in Luigi Creative Studio's own editor: the engine switches to that document.
     if app.session.smart_links.iter().any(|link| link.parent == doc && link.contents_id == smart.contents_id) {
         return None;
     }
@@ -231,7 +231,7 @@ const CHOICES: [(Editor, &str, &str); 4] = [
     (Editor::VectorCraft, "vectorCraft", "VectorCraft"),
     (Editor::Illustrator, "illustrator", "Adobe Illustrator"),
     (Editor::Program, "program", "Other application"),
-    (Editor::Internal, "internal", "Labs Graphics (internal editor)"),
+    (Editor::Internal, "internal", "Luigi Creative Studio (internal editor)"),
 ];
 
 fn editor_id(editor: Editor) -> &'static str {
@@ -266,9 +266,9 @@ fn params(svg: bool) -> Vec<Param> {
         Param::new("program", Label::from(tr("Executable")), ParamKind::text("")).browse(PathKind::open_file(extensions)).visible_when("editor", "program"),
     );
     let saved = tr(if svg {
-        "Save to the opened SVG file. Each saved change becomes one undo step in Labs Graphics."
+        "Save to the opened SVG file. Each saved change becomes one undo step in Luigi Creative Studio."
     } else {
-        "Save to the opened original-format file. Each saved change becomes one undo step in Labs Graphics."
+        "Save to the opened original-format file. Each saved change becomes one undo step in Luigi Creative Studio."
     });
     rows.push(Param::read_only_text("savedNote", Label::Empty, Label::from(saved)).full_width());
     rows.push(

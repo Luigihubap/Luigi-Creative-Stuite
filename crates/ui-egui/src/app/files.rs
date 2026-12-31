@@ -248,7 +248,7 @@ impl LabsGraphicsApp {
         let transparent_jpeg = ext.as_deref().and_then(labsgraphics_formats::from_extension) == Some(labsgraphics_formats::Format::Jpeg)
             && plain_raster(&st.doc).is_some_and(|l| !crate::opaque_layer(&st.doc, l));
         let writable = ext.is_some_and(|e| {
-            matches!(e.as_str(), labsgraphics_format::EXTENSION | "psd" | "psb" | "tif" | "tiff")
+            matches!(e.as_str(), labsgraphics_format::EXTENSION | "pcraft" | "psd" | "psb" | "tif" | "tiff")
                 || (e == "ora" && holds_ora)
                 || (flat && labsgraphics_formats::from_extension(&e).is_some_and(|f| f.capabilities().write == labsgraphics_formats::Availability::Available))
         });
@@ -258,9 +258,9 @@ impl LabsGraphicsApp {
             p => {
                 let source = p.as_deref().unwrap_or(&st.doc.name);
                 let ext = match labsgraphics_engine::file_cmds::extension(source).as_deref() {
-                    Some("pdn") => "pcraft",
                     Some("kra" | "krz") => "ora",
-                    _ => "psd",
+                    Some("psd" | "psb") => "psd",
+                    _ => "LABS",
                 };
                 std::path::Path::new(source).with_extension(ext).to_string_lossy().into_owned()
             }
@@ -855,7 +855,7 @@ const UNTITLED: &str = "Untitled-1";
 
 impl LabsGraphicsApp {
     /// File › New's settings: those of the last document made with the dialog (Photoshop starts from
-    /// them, #1810), else Labs Graphics's defaults. The name is always the default one. A stored value
+    /// them, #1810), else Luigi Creative Studio's defaults. The name is always the default one. A stored value
     /// the dialog cannot show is ignored.
     #[allow(clippy::field_reassign_with_default)] // `DocumentOptions` is `#[non_exhaustive]`: it cannot be built with a struct expression here.
     pub(crate) fn new_document_options(&mut self) -> DocumentOptions {

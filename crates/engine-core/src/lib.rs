@@ -1,4 +1,4 @@
-//! The Labs Graphics engine façade: open documents, history, and the command registry.
+//! The Luigi Creative Studio engine façade: open documents, history, and the command registry.
 //!
 //! Every user-visible action is a command with a stable id (Photoshop-style, such as
 //! `layer.newAdjustmentLayer.invert`) and JSON parameters. Every frontend goes through the same
@@ -129,6 +129,7 @@ pub use cmd::mode_cmds;
 pub use cmd::multichannel_cmds;
 pub use cmd::pattern_cmds;
 pub use cmd::painterly_cmds;
+pub use cmd::skin_smudge_cmds;
 pub use cmd::painted_bg_cmds;
 pub use cmd::pattern_fill_cmds;
 pub use cmd::perspective_crop_cmds;

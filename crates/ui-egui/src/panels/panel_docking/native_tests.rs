@@ -185,7 +185,7 @@ fn app_with_document() -> Box<LabsGraphicsApp> {
     app
 }
 
-/// A key pressed in a panel's own window reaches Labs Graphics's shortcut dispatch: the runtime routes each
+/// A key pressed in a panel's own window reaches Luigi Creative Studio's shortcut dispatch: the runtime routes each
 /// window's input, and the dispatch must not read the main window only.
 #[test]
 fn keys_pressed_in_a_panel_window_run_labsgraphicss_shortcuts() {
@@ -239,7 +239,7 @@ fn a_menu_key_typed_in_a_panel_windows_text_field_goes_to_the_field() {
     assert!(desktop.host.borrow().windows[&viewport].paste_requested, "the field's window asks for the clipboard text");
 }
 
-/// Labs Graphics's dialogs are framework layers, so the runtime's modal blocking reaches the panel windows:
+/// Luigi Creative Studio's dialogs are framework layers, so the runtime's modal blocking reaches the panel windows:
 /// under a dialog the window takes no click and no key and is hidden, so a click cannot bring it over the dialog,
 /// also while the app is in the background; once the dialog is closed the window shows and works again.
 #[test]

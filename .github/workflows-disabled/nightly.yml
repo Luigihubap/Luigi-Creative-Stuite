@@ -1,4 +1,4 @@
-name: Labs Graphics unsigned nightly
+name: Luigi Creative Studio unsigned nightly
 
 # Enabled for supervised manual runs by the reviewed manual actor only; no schedule yet.
 # A later explicit opt-in may add a cadence (and turn on nightly-dispatch.yml with it).

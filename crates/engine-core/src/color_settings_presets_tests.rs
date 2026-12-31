@@ -61,7 +61,7 @@ fn each_setup_sets_the_measured_values() {
         assert!(c.bpc && c.dither, "{name}");
         assert_eq!(c.blend_text_gamma, labsgraphics_compose::psblend::TEXT_GAMMA, "{name}");
         assert_eq!(c.preset, name);
-        // Each resolves to working spaces Labs Graphics can use.
+        // Each resolves to working spaces Luigi Creative Studio can use.
         validate_settings(&c).unwrap_or_else(|e| panic!("{name}: {e}"));
     }
 }

@@ -170,7 +170,7 @@ impl Default for ColorSettings {
             blend_text_gamma_on: true,
             spot_dot_gain: labsgraphics_compose::multichannel::SPOT_DOT_GAIN,
             monitor_profile: "auto".into(),
-            // Labs Graphics's defaults match none of the named setups.
+            // Luigi Creative Studio's defaults match none of the named setups.
             preset: CUSTOM_SETTINGS.into(),
         }
     }
@@ -202,7 +202,7 @@ const MONITOR_COLOR: &str = "Monitor Color";
 /// The RGB entry of "Monitor Color": the monitor profile (see [`ColorState::monitor_rgb_for`]).
 const MONITOR_RGB: &str = "monitor";
 
-/// What one named setup sets. Spaces Labs Graphics doesn't ship stand in for the closest built-in:
+/// What one named setup sets. Spaces Luigi Creative Studio doesn't ship stand in for the closest built-in:
 /// the wide-gamut RGB is `adobe-rgb-compat`; Coated FOGRA39 is `coated-fogra39`, every other
 /// press (SWOP, Japan Color, Japan Web Coated (Ad), US Newsprint) the generic `coated-cmyk`
 /// (#3499); Dot Gain 15 % and 25 % gray the Dot Gain 20 %-compatible gray. Spot dot gains are exact.

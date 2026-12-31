@@ -987,6 +987,9 @@ pub(crate) enum Route {
 
 /// Which importer takes the file `name` holding `bytes`. The checks run in this order.
 pub(crate) fn route(name: &str, bytes: &[u8]) -> Route {
+    if has_extension(name, labsgraphics_format::EXTENSION) {
+        return Route::Pcraft;
+    }
     match labsgraphics_formats::detect(name, bytes) {
         Some(labsgraphics_formats::Format::Pcraft) => Route::Pcraft,
         Some(labsgraphics_formats::Format::Psd) if is_psd(bytes) => Route::Psd,
@@ -1005,7 +1008,7 @@ pub(crate) fn route(name: &str, bytes: &[u8]) -> Route {
 
 fn route_forced(ext: &str) -> Route {
     let ext = ext.trim_start_matches('.').to_ascii_lowercase();
-    if ext == labsgraphics_format::EXTENSION {
+    if ext == labsgraphics_format::EXTENSION || ext == "pcraft" {
         Route::Pcraft
     } else if matches!(ext.as_str(), "psd" | "psb" | "psdt") {
         Route::Psd
@@ -1227,7 +1230,7 @@ fn export_stages_with_renderer(
     }
     if ext == "xcf" {
         return Err(IoError::Unsupported(
-            "XCF is GIMP's own format and Labs Graphics only opens it; save as .pcraft to keep the layers, or export a flat image".into(),
+            "XCF is GIMP's own format and Luigi Creative Studio only opens it; save as .pcraft to keep the layers, or export a flat image".into(),
         ));
     }
     if ext == "ora" {
@@ -1247,7 +1250,7 @@ fn export_stages_with_renderer(
         }
         return Ok(res.into());
     }
-    if ext == labsgraphics_format::EXTENSION {
+    if ext == labsgraphics_format::EXTENSION || ext == "pcraft" {
         let doc = named_for_file(doc, name_or_ext);
         let thumbnail = Some(labsgraphics_compose::thumbnail(doc.as_ref(), 256));
         ctl.check().map_err(|_| IoError::Cancelled)?;

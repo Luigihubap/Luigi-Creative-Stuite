@@ -94,7 +94,7 @@ pub(crate) fn alternate_spot_colors(data: &[u8]) -> Vec<(u32, Color)> {
 }
 
 /// Whether a DisplayInfo resource 1077 marks any channel as a spot (kind 2), in 13-byte records
-/// (Photoshop's, and Labs Graphics's since 0.8.2) or in the 14-byte padded records Labs Graphics wrote
+/// (Photoshop's, and Luigi Creative Studio's since 0.8.2) or in the 14-byte padded records Luigi Creative Studio wrote
 /// up to 0.7.0.
 pub(crate) fn display_info_marks_spot(data: &[u8]) -> bool {
     let body = data.get(4..).unwrap_or_default();
@@ -254,7 +254,7 @@ mod tests {
         assert_eq!(alpha_identifiers(false, 2), [0, 0, 0, 3, 0, 0, 0, 4]);
     }
 
-    /// Labs Graphics 0.1.0 to 0.7.0 padded each 1077 record to 14 bytes, so a spot after the first
+    /// Luigi Creative Studio 0.1.0 to 0.7.0 padded each 1077 record to 14 bytes, so a spot after the first
     /// record sits where a 13-byte reader finds no kind 2; it is still recognised.
     #[test]
     fn a_spot_is_found_in_padded_records() {

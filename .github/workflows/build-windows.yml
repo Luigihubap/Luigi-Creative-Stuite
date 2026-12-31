@@ -1,4 +1,4 @@
-name: Build Labs Graphics (Windows)
+name: Build Luigi Creative Studio (Windows)
 
 on:
   workflow_dispatch:
@@ -50,11 +50,11 @@ jobs:
       - name: Save the installer
         uses: actions/upload-artifact@v4
         with:
-          name: LabsGraphics-${{ inputs.edition }}-Installer
+          name: LuigiCreativeStudio-${{ inputs.edition }}-Installer
           path: dist/release/*.msi
 
       - name: Save the portable version
         uses: actions/upload-artifact@v4
         with:
-          name: LabsGraphics-${{ inputs.edition }}-Portable
+          name: LuigiCreativeStudio-${{ inputs.edition }}-Portable
           path: dist/release/*-portable.zip

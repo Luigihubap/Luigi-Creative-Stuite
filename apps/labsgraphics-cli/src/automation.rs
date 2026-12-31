@@ -105,7 +105,7 @@ fn live_config(a: &McpArgs) -> Result<labsgraphics_automation::live::LiveConfig>
     let other = |m: &str| crate::CliError::Other(m.to_string());
     let dir = labsgraphics_automation::app_dirs::from_env()
         .dir
-        .ok_or_else(|| other("can't find Labs Graphics's settings folder (no home folder; set PHOTOCRAFT_CONFIG_DIR)"))?;
+        .ok_or_else(|| other("can't find Luigi Creative Studio's settings folder (no home folder; set PHOTOCRAFT_CONFIG_DIR)"))?;
     let mut config = labsgraphics_automation::live::LiveConfig::new(dir);
     config.when_closed = a.when_closed;
     // As a headless `mcp` always did: folders that can't be opened stop the start, before the

@@ -241,7 +241,7 @@ fn apply_values(app: &mut LabsGraphicsApp, tool: Tool, brush: &mut BrushSettings
 /// The Eraser's range alert for a value typed out of range. One alert at a time: a second typed
 /// value while one is open adds none.
 fn open_range_alert(app: &mut LabsGraphicsApp, ui: &egui::Ui, range: &RangeAlert) {
-    let alert = Alert::range(tl!("Labs Graphics").to_owned(), range, &Env::of(ui));
+    let alert = Alert::range(tl!("Luigi Creative Studio").to_owned(), range, &Env::of(ui));
     // An `Err` is the alert that was not opened because one is already up.
     let _ = app.framework.dialogs.open_unless_open(HostedAlert::new(alert));
 }

@@ -1,4 +1,4 @@
-//! Numeric analysis for Labs Graphics's ordinary Auto Tone/Contrast/Color policy.
+//! Numeric analysis for Luigi Creative Studio's ordinary Auto Tone/Contrast/Color policy.
 //! Display-bin sampling and clipping are independent of document/layer models.
 use labsgraphics_geom::{Rect, TILE_SIZE};
 use labsgraphics_raster::{Interrupt, Surface};

@@ -383,7 +383,7 @@ fn parse_at_depth<T: Send>(depth: usize, parse: impl FnOnce() -> Result<T, IoErr
             return parse().map_err(ParseFailure::Decode);
         }
         Err(ParseFailure::Isolation(IoError::Svg(format!(
-            "SVG parsing deeper than {INLINE_XML_DEPTH} levels requires the native app's isolated parser; simplify the drawing or open it in Labs Graphics desktop"
+            "SVG parsing deeper than {INLINE_XML_DEPTH} levels requires the native app's isolated parser; simplify the drawing or open it in Luigi Creative Studio desktop"
         ))))
     }
 }
@@ -427,7 +427,7 @@ fn parse(bytes: &[u8]) -> Result<Parsed, IoError> {
 fn tree_limits(depth: usize, raster_pixels: u64) -> craft_svg::tree::Limits {
     craft_svg::tree::Limits {
         bytes: usize::try_from(MAX_INFLATED_BYTES).unwrap_or(usize::MAX),
-        // Labs Graphics's stack guard counts open tags; the shared SVG preflight counts every
+        // Luigi Creative Studio's stack guard counts open tags; the shared SVG preflight counts every
         // element, including a self-closing leaf. Allow that leaf at the same guarded depth.
         depth: depth.saturating_add(1),
         // Expanded references consume parser stack even when the source XML is
@@ -487,7 +487,7 @@ fn guarded_parse<T>(f: impl FnOnce() -> T) -> Result<T, IoError> {
 
 fn svg_parse_error(error: craft_svg::tree::Error) -> IoError {
     match error {
-        // Labs Graphics's bounded render walk has always reported a refusal in layer terms. The
+        // Luigi Creative Studio's bounded render walk has always reported a refusal in layer terms. The
         // shared parser can now reject expanded reference depth before usvg builds a recursive
         // tree, so retain that user-facing contract at this adapter boundary.
         craft_svg::tree::Error::TooDeep(_) => IoError::Svg("layers are nested too deeply".into()),

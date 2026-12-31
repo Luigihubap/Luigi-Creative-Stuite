@@ -906,7 +906,7 @@ fn ui_set_rejects_view_numbers_beyond_f32_range() {
     assert!(app.ui.views[0].zoom.is_finite() && app.ui.views[0].zoom > zoom, "{}", app.ui.views[0].zoom);
 }
 
-/// `ui.set {theme}` takes a suite theme id, shown in the mode on screen, or a name Labs Graphics took
+/// `ui.set {theme}` takes a suite theme id, shown in the mode on screen, or a name Luigi Creative Studio took
 /// before theme ids, shown in its own mode; a theme the suite doesn't have is refused.
 #[test]
 fn ui_set_theme_takes_ids_and_pre_id_names_and_refuses_unknown_themes() {
@@ -959,7 +959,7 @@ fn ui_set_theme_picks_a_library_theme_the_suite_has_not_loaded() {
     assert!(app.ui.theme.is_dark());
 }
 
-/// #17096: a size another Craft app writes to the suite becomes Labs Graphics's density preference, which the root reads.
+/// #17096: a size another Craft app writes to the suite becomes Luigi Creative Studio's density preference, which the root reads.
 #[test]
 fn a_size_another_app_picks_becomes_the_density_preference() {
     use craft::theme_store::{Op, SelectionChange};

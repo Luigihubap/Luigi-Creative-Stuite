@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Build, sign and package Labs Graphics for Windows.
+  Build, sign and package Luigi Creative Studio for Windows.
 
 .DESCRIPTION
   Produces, in $env:DIST (default: dist/release):
@@ -62,7 +62,7 @@ if (-not $Nightly) {
   if (-not $env:PHOTOCRAFT_BUILD_DATE) { $env:PHOTOCRAFT_BUILD_DATE = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd') }
 }
 
-Write-Output "Labs Graphics $Version for Windows $Arch ($Target)"
+Write-Output "Luigi Creative Studio $Version for Windows $Arch ($Target)"
 
 if ($Nightly) {
   & (Join-Path $PSScriptRoot 'nightly.ps1') -Arch $Arch -Version $Version -Target $Target -TargetDir $TargetDir -Dist $Dist -SkipBuild:$SkipBuild -BuildOnly:$BuildOnly
@@ -99,7 +99,7 @@ foreach ($check in @(@('labsgraphics.exe', 2), @('labsgraphics-cli.exe', 3))) {
   if ($h.Subsystem -ne $check[1]) { throw "$($check[0]) has PE subsystem $($h.Subsystem), expected $($check[1])" }
   Write-Output "ok $($check[0]): $Arch, PE subsystem $($h.Subsystem)"
 }
-if ((Get-Item -LiteralPath (Join-Path $Bin 'labsgraphics.exe')).VersionInfo.ProductName -eq 'Labs Graphics Nightly') {
+if ((Get-Item -LiteralPath (Join-Path $Bin 'labsgraphics.exe')).VersionInfo.ProductName -eq 'Luigi Creative Studio Nightly') {
   throw 'a nightly executable cannot be packaged as stable'
 }
 $Stage = Join-Path $TargetDir "windows-package\$Arch"
@@ -125,7 +125,7 @@ if ($env:CRAFT_FONTS_DIR) {
 # ---- end font notices for the MSI --------------------------------------------------------------
 
 # ---- MSI ---------------------------------------------------------------------------------------
-# The setup wizard's art, drawn here from the app icon so the MSI shows Labs Graphics rather than
+# The setup wizard's art, drawn here from the app icon so the MSI shows Luigi Creative Studio rather than
 # WiX's stock bitmaps: a 493x58 banner across the top of the inner pages (the page title is drawn
 # over its left side, so that stays white) and a 493x312 backdrop for the Welcome and Finish pages
 # (their text sits on the right; the left 164 px are ours). Both must be 24-bit BMPs.
@@ -226,7 +226,7 @@ Remove-Item -Recurse -Force $Check -ErrorAction SilentlyContinue
 # ---- debug symbols -----------------------------------------------------------------------------
 # The linker writes a PDB beside each exe, and the exe names it without a path (labsgraphics.pdb,
 # labsgraphics_cli.pdb). They ship as a separate, optional download so profilers (Windows Performance
-# Analyzer, Superluminal, Visual Studio) show Labs Graphics's function names for the released
+# Analyzer, Superluminal, Visual Studio) show Luigi Creative Studio's function names for the released
 # binaries (#688). Signing doesn't change the PDB signature an exe records, so they match the
 # signed exes; a rebuild of the same commit writes a PDB that doesn't.
 $Symbols = Join-Path $TargetDir "windows-package\labsgraphics-$Version-windows-$Arch-symbols"

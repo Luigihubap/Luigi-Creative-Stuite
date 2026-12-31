@@ -70,7 +70,7 @@ fn a_step_without_its_options_plays_with_the_defaults() {
     assert_eq!(imported(auto_align(vec![])), Some(("edit.autoAlignLayers".into(), json!({"projection": "auto", "geometricCorrection": false}))));
 }
 
-/// Labs Graphics has no Vignette Removal yet (#14197): the step is unsupported, not played without it.
+/// Luigi Creative Studio has no Vignette Removal yet (#14197): the step is unsupported, not played without it.
 #[test]
 fn a_step_with_vignette_removal_is_unsupported() {
     assert_eq!(imported(auto_align(vec![apply("auto"), ("vignette", D::Boolean(true)), ("radialDistort", D::Boolean(false))])), None);

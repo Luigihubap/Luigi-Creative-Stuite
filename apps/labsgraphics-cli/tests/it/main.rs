@@ -14,9 +14,9 @@ fn binary() -> std::ffi::OsString {
     std::env::var_os("NEXTEST_BIN_EXE_labsgraphics_cli").unwrap_or_else(|| env!("CARGO_BIN_EXE_labsgraphics-cli").into())
 }
 
-/// The CLI, kept away from this machine's own Labs Graphics settings, ArtCraft Launcher and feature
+/// The CLI, kept away from this machine's own Luigi Creative Studio settings, ArtCraft Launcher and feature
 /// flags: plain `mcp` works in the open app when the launcher's switch lets agents use it, and
-/// would otherwise find (or start) the developer's own Labs Graphics. A test that needs a settings
+/// would otherwise find (or start) the developer's own Luigi Creative Studio. A test that needs a settings
 /// folder of its own sets `PHOTOCRAFT_CONFIG_DIR` again; the last value wins.
 fn command() -> std::process::Command {
     let base = std::env::temp_dir().join(format!("pc-cli-it-isolated-{}", std::process::id()));

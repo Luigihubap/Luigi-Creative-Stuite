@@ -1,5 +1,5 @@
 //! Krita import. `craft-kra` owns the archive, XML and tile formats; this module maps its
-//! neutral document representation into Labs Graphics's layer model.
+//! neutral document representation into Luigi Creative Studio's layer model.
 
 #[cfg(test)]
 mod tests;

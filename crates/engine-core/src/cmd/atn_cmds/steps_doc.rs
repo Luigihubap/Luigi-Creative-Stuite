@@ -635,7 +635,7 @@ pub(super) fn crop_from(d: &Descriptor) -> Mapped {
         p.insert("height".into(), (bottom - top).round().into());
     }
     if let Some(a) = get_num(d, "Angl") {
-        // ATN records the canvas turn. Labs Graphics's Crop angle describes the frame's turn.
+        // ATN records the canvas turn. Luigi Creative Studio's Crop angle describes the frame's turn.
         p.insert("angle".into(), (-a).into());
     }
     if let Some(del) = get_bool(d, "Dlt ") {
@@ -756,7 +756,7 @@ pub(super) fn align_from(d: &Descriptor) -> Mapped {
 }
 
 /// An Auto-Align step: `apply` names the projection (Auto when absent), `radialDistort` is
-/// Geometric Distortion and `vignette` Vignette Removal, both off when absent. Labs Graphics has no
+/// Geometric Distortion and `vignette` Vignette Removal, both off when absent. Luigi Creative Studio has no
 /// Vignette Removal yet (#14197), so a step that turns it on is unsupported rather than played
 /// without it; an unknown projection or a wrong-typed key is unsupported too. The command aligns
 /// the selected layers, so a step that targets any other layers is unsupported.

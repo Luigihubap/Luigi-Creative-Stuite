@@ -123,7 +123,7 @@ mod tests {
     fn only_a_macos_app_bundle_skips_the_runtime_icon() {
         use std::path::Path;
         assert!(in_app_bundle(Path::new("/Applications/LabsGraphics.app/Contents/MacOS/labsgraphics")));
-        assert!(in_app_bundle(Path::new("/Users/a/Downloads/Labs Graphics Beta.APP/Contents/MacOS/labsgraphics")));
+        assert!(in_app_bundle(Path::new("/Users/a/Downloads/Luigi Creative Studio Beta.APP/Contents/MacOS/labsgraphics")));
         assert!(!in_app_bundle(Path::new("/Users/a/src/labsgraphics/target/release/labsgraphics")));
         assert!(!in_app_bundle(Path::new("/opt/Contents/MacOS/labsgraphics")), "not inside a .app");
         assert!(!in_app_bundle(Path::new("/.app/Contents/MacOS/labsgraphics")), "a bare `.app` is no bundle name");

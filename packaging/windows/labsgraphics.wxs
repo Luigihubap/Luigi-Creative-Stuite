@@ -3,12 +3,12 @@
   <?ifndef HasCraftFontLicences ?>
   <?define HasCraftFontLicences=0 ?>
   <?endif?>
-  <Package Name="Labs Graphics" Manufacturer="Luigi Art Creative Studios" Version="$(var.Version)" UpgradeCode="DA62A248-A946-4540-B4CC-3DEB2393D293" Scope="perUserOrMachine" Compressed="yes" Language="1033">
-    <SummaryInformation Description="Labs Graphics image editor" Manufacturer="Luigi Art Creative Studios" />
+  <Package Name="Luigi Creative Studio" Manufacturer="Luigi Art Creative Studios" Version="$(var.Version)" UpgradeCode="DA62A248-A946-4540-B4CC-3DEB2393D293" Scope="perUserOrMachine" Compressed="yes" Language="1033">
+    <SummaryInformation Description="Luigi Creative Studio image editor" Manufacturer="Luigi Art Creative Studios" />
     <?include $(sys.SOURCEFILEDIR)install-policy.wxi?>
     <!-- Same-version upgrades let successive pre-releases of one X.Y.Z replace each other
          (MSI versions are numeric, so 1.2.3-rc.1 and 1.2.3-rc.2 are both 1.2.3). -->
-    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Labs Graphics is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Luigi Creative Studio is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
 
     <!-- MSI caches this icon using its Id as the filename. Advertised shortcuts to an
@@ -19,7 +19,7 @@
     <Property Id="ARPURLUPDATEINFO" Value="https://www.youtube.com/@luigicreativestudio" />
 
     <StandardDirectory Id="ProgramFiles6432Folder">
-      <Directory Id="CraftSuiteFolder" Name="ArtCraft">
+      <Directory Id="CraftSuiteFolder" Name="Luigi Creative Studio">
         <Directory Id="INSTALLFOLDER" Name="LabsGraphics" />
       </Directory>
     </StandardDirectory>
@@ -28,7 +28,7 @@
 
     <!-- An upgrade installs where the user put the previous version (written by LabsGraphicsApp). -->
 
-    <Feature Id="Main" Title="Labs Graphics" Level="1">
+    <Feature Id="Main" Title="Luigi Creative Studio" Level="1">
       <?if $(var.HasCraftFontLicences) = 1 ?>
       <ComponentGroupRef Id="CraftFontLicences" />
       <?endif?>
@@ -52,8 +52,8 @@
     <Property Id="LabsGraphicsVersion" Value="$(var.DisplayVersion)" />
 
     <!-- Finish page: say where to find the app, and offer to start it (ticked by default). -->
-    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="Labs Graphics $(var.DisplayVersion) is installed. You can start it any time from the Start menu." />
-    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Labs Graphics" />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT" Value="Luigi Creative Studio $(var.DisplayVersion) is installed. You can start it any time from the Start menu." />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Luigi Creative Studio" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
     <Property Id="WixShellExecTarget" Value="[#LabsGraphicsExe]" />
     <!-- Runs in the wizard's own (unelevated) process, so the app starts as the user, not as admin. -->
@@ -69,13 +69,13 @@
     <ComponentGroup Id="LabsGraphicsFiles" Directory="INSTALLFOLDER">
       <Component Id="LabsGraphicsApp" Guid="2FE3B277-5C17-4312-8744-5C5287CEF8C6">
         <File Id="LabsGraphicsExe" Source="$(var.BinDir)\labsgraphics.exe" KeyPath="yes">
-          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Labs Graphics" Description="Labs Graphics image editor" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="LabsGraphicsIcon.exe" IconIndex="0" />
-          <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Labs Graphics" Description="Labs Graphics image editor" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="LabsGraphicsIcon.exe" IconIndex="0" />
+          <Shortcut Id="StartMenuShortcut" Directory="ProgramMenuFolder" Name="Luigi Creative Studio" Description="Luigi Creative Studio image editor" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="LabsGraphicsIcon.exe" IconIndex="0" />
+          <Shortcut Id="DesktopShortcut" Directory="DesktopFolder" Name="Luigi Creative Studio" Description="Luigi Creative Studio image editor" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="LabsGraphicsIcon.exe" IconIndex="0" />
         </File>
 
-        <!-- .pcraft: Labs Graphics's own format; Labs Graphics is its default app. -->
-        <ProgId Id="LabsGraphics.Document" Description="Labs Graphics Document" Icon="LabsGraphicsExe" IconIndex="0">
-          <Extension Id="pcraft" ContentType="application/x-labsgraphics">
+        <!-- .LABS: Luigi Creative Studio's own format; Luigi Creative Studio is its default app. -->
+        <ProgId Id="LabsGraphics.Document" Description="Luigi Creative Studio Document" Icon="LabsGraphicsExe" IconIndex="0">
+          <Extension Id="LABS" ContentType="application/x-labsgraphics">
             <Verb Id="open" Command="Open" TargetFile="LabsGraphicsExe" Argument="&quot;%1&quot;" />
           </Extension>
         </ProgId>
@@ -106,9 +106,9 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\.ico\OpenWithProgids" Name="LabsGraphics.Image" Value="" Type="string" />
 
         <!-- "Open with" app list and the Run dialog (Win+R "labsgraphics"). -->
-        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe" Name="FriendlyAppName" Value="Labs Graphics" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe" Name="FriendlyAppName" Value="Luigi Creative Studio" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\shell\open\command" Value="&quot;[#LabsGraphicsExe]&quot; &quot;%1&quot;" Type="string" />
-        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".pcraft" Value="" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".LABS" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".psd" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".psb" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".pdn" Value="" Type="string" />
@@ -130,7 +130,7 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".qoi" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\labsgraphics.exe\SupportedTypes" Name=".ico" Value="" Type="string" />
         <RegistryValue Root="HKMU" Key="Software\Microsoft\Windows\CurrentVersion\App Paths\labsgraphics.exe" Value="[#LabsGraphicsExe]" Type="string" />
-        <RegistryValue Root="HKMU" Key="Software\Labs Graphics" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
+        <RegistryValue Root="HKMU" Key="Software\Luigi Creative Studio" Name="InstallDir" Value="[INSTALLFOLDER]" Type="string" />
       </Component>
 
       <Component Id="LabsGraphicsCli">

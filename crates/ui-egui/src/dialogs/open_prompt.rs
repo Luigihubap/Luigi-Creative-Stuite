@@ -470,7 +470,7 @@ pub(crate) fn memory_message(prompt: &MemoryPrompt) -> String {
     message.push_str(tl!("Opening this document uses more memory and may slow down your computer or other running applications."));
     if available.is_some_and(|a| a.saturating_sub(prompt.estimated) < labsgraphics_io::memory::LOW_MEMORY_WARNING_MARGIN) {
         message.push_str("\n\n");
-        message.push_str(tl!("Little memory would be left after opening this file. Close other apps first, or Labs Graphics may run out of memory."));
+        message.push_str(tl!("Little memory would be left after opening this file. Close other apps first, or Luigi Creative Studio may run out of memory."));
     }
     if prompt.uncertain_capacity_warning {
         message.push_str("\n\n");

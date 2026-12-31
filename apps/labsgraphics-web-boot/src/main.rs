@@ -246,7 +246,7 @@ mod boot {
             held.push(chunk);
         }
         let Some(payload) = super::payload(&head) else {
-            let e = JsValue::from_str("the download is not Labs Graphics's WebAssembly");
+            let e = JsValue::from_str("the download is not Luigi Creative Studio's WebAssembly");
             // Stops the rest of the download, which nothing will read.
             let _ = reader.cancel_with_reason(&e);
             return Err(e);
@@ -328,12 +328,12 @@ mod boot {
                     Ok(()) => return,
                     Err(e) => e,
                 };
-                web_sys::console::error_2(&JsValue::from_str("labsgraphics-web-boot: could not start Labs Graphics:"), &error);
+                web_sys::console::error_2(&JsValue::from_str("labsgraphics-web-boot: could not start Luigi Creative Studio:"), &error);
                 let Some(&wait) = RETRY_AFTER.get(attempt) else {
-                    say("Labs Graphics couldn't be downloaded. Check your connection, then try again: ", true);
+                    say("Luigi Creative Studio couldn't be downloaded. Check your connection, then try again: ", true);
                     return;
                 };
-                say("Loading Labs Graphics\u{2026} (the download failed, trying again)", false);
+                say("Loading Luigi Creative Studio\u{2026} (the download failed, trying again)", false);
                 sleep(wait).await;
                 attempt += 1;
             }

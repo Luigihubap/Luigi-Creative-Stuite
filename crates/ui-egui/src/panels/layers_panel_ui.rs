@@ -123,7 +123,7 @@ fn report(app: &mut LabsGraphicsApp, result: Result<(), String>) {
 }
 
 /// The rows of the Layers panel menu, above the framework's own rows (Filter Options, Panel Options…, Collapse All Groups,
-/// Clip Thumbnails to Layer Bounds). Animation Options is not offered: Labs Graphics has no frame-unification buttons.
+/// Clip Thumbnails to Layer Bounds). Animation Options is not offered: Luigi Creative Studio has no frame-unification buttons.
 pub(crate) fn panel_rows(app: &LabsGraphicsApp) -> Vec<PanelRow> {
     let command = |id: &str| PanelRow::Command(CommandRef::new(id));
     let any_hidden = app.session.active().is_some_and(|st| st.selected_layers().iter().any(|id| st.doc.layer(*id).is_some_and(|l| !l.visible)));
@@ -189,7 +189,7 @@ pub(crate) fn source_states(app: &LabsGraphicsApp, name: &'static str) -> std::s
     crate::app::framework::derived_states(app, name, &facts, || command_states(app))
 }
 
-/// Runs a fired settings command of the panel menu. `false` for every other command: Labs Graphics's `layer.arrange.*`
+/// Runs a fired settings command of the panel menu. `false` for every other command: Luigi Creative Studio's `layer.arrange.*`
 /// bindings stay the one path of the stacking keys, and the catalogue commands run through the menus.
 pub(crate) fn run_fired(app: &mut LabsGraphicsApp, _ctx: &egui::Context, command: &CommandRef) -> bool {
     if LayersMenuCommand::from_ref(command).is_some() {

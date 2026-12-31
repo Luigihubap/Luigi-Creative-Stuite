@@ -182,7 +182,7 @@ def producer_platforms(source):
     return platforms
 
 
-# The pinned nightly-apps.json Labs Graphics row has Windows, Linux and macOS targets.
+# The pinned nightly-apps.json Luigi Creative Studio row has Windows, Linux and macOS targets.
 # These are the corresponding names from the pinned nightly_signer_settings.py.
 NIGHTLY_SIGNER_SECRETS = {
     "APPLE_CERTIFICATE", "APPLE_CERTIFICATE_PASSWORD", "APPLE_ID", "APPLE_PASSWORD",

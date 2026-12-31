@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # App-owned GUI-only Nightly for Apple silicon, compile step only (no signing material):
 #
-#   $DIST/labsgraphics-<version>-macos-aarch64-nightly.zip   Labs Graphics Nightly.app, unsigned
+#   $DIST/labsgraphics-<version>-macos-aarch64-nightly.zip   Luigi Creative Studio Nightly.app, unsigned
 #
 # Usage: packaging/macos/nightly.sh --arch aarch64
 #

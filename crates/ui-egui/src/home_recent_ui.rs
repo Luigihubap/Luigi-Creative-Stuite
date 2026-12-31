@@ -160,7 +160,7 @@ impl RecentThumbs<'_> {
 
 impl ThumbSource<ThumbKey> for RecentThumbs<'_> {
     fn revision(&self, key: &ThumbKey, _request: &ThumbRequest) -> Revision {
-        // The template previews are not Labs Graphics's: it lists none.
+        // The template previews are not Luigi Creative Studio's: it lists none.
         let ThumbKey::Recent(path) = key else { return Revision::new(0) };
         let path = path.to_string_lossy();
         let mut cache = lock(self.cache);
@@ -197,7 +197,7 @@ impl ThumbSource<ThumbKey> for RecentThumbs<'_> {
     }
 }
 
-/// The first `cap` recent files, newest first as the app keeps them. Labs Graphics stores no opened or created
+/// The first `cap` recent files, newest first as the app keeps them. Luigi Creative Studio stores no opened or created
 /// times, so the start screen's dates stay empty.
 pub(crate) fn recent_files(app: &LabsGraphicsApp, cap: usize) -> Vec<RecentFile> {
     app.ui.recent_files.iter().take(cap).map(|p| RecentFile::new(PathBuf::from(p), crate::file_open::display_name(p))).collect()
@@ -416,7 +416,7 @@ fn load_thumbnail_image_bounded(path: &str, file_len: u64) -> Option<ColorImage>
     };
 
     // 2. If .pcraft, read the embedded thumbnail PNG
-    if ext.eq_ignore_ascii_case("pcraft") {
+    if ext.eq_ignore_ascii_case("pcraft") || ext.eq_ignore_ascii_case("labs") {
         if std_path.is_dir() {
             let thumb_path = std_path.join("thumb.png");
             if let Ok(thumb_meta) = std::fs::metadata(&thumb_path)

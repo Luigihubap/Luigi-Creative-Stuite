@@ -1,7 +1,7 @@
 //! #12709: ⌥ with Add Anchor Point works on a whole subpath, as in the reference application. An
 //! ⌥-click on a segment selects the subpath and records nothing; an ⌥-drag on a segment copies the
 //! subpath and moves the copy (one step, Drag Path). ⌥ never turns the tool into Delete Anchor Point.
-//! The overlay reports these edits (craft-libs#2284); these tests check what Labs Graphics makes of them.
+//! The overlay reports these edits (craft-libs#2284); these tests check what Luigi Creative Studio makes of them.
 
 use egui::Modifiers;
 use labsgraphics_doc::vector::Path;

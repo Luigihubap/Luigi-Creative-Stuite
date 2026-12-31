@@ -30,6 +30,6 @@ jobs:
     uses: storytold/craft-common-actions/.github/workflows/windows-arm64.yml@main
     with:
       app-name: labsgraphics
-      app-dir: Labs Graphics
+      app-dir: Luigi Creative Studio
       install-relative-path: Programs/ArtCraft/LabsGraphics
       install-scope: perUser

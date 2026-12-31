@@ -288,14 +288,14 @@ mod tests {
         let mut gray = doc();
         gray.mode = labsgraphics_doc::ColorMode::Grayscale;
         gray.icc_profile = Some(labsgraphics_engine::color_cmds::working_profile(gray.mode).to_bytes());
-        assert_eq!(profile_name(&gray), "Dot Gain 20%-compatible (gamma 1.732, Labs Graphics)");
+        assert_eq!(profile_name(&gray), "Dot Gain 20%-compatible (gamma 1.732, Luigi Creative Studio)");
 
         let mut custom = (*labsgraphics_engine::color_cmds::working_profile(labsgraphics_doc::ColorMode::Cmyk)).clone();
-        custom.description = "Labs Graphics Studio CMYK".into();
+        custom.description = "Luigi Creative Studio Studio CMYK".into();
         let mut custom_doc = doc();
         custom_doc.mode = labsgraphics_doc::ColorMode::Cmyk;
         custom_doc.icc_profile = Some(custom.with_encoded_bytes().to_bytes());
-        assert_eq!(profile_name(&custom_doc), "Labs Graphics Studio CMYK");
+        assert_eq!(profile_name(&custom_doc), "Luigi Creative Studio Studio CMYK");
 
         let mut malformed = doc();
         malformed.icc_profile = Some(std::sync::Arc::new(vec![1, 2, 3]));

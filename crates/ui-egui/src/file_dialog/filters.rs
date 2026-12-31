@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use craft::host::PickRequest;
 use labsgraphics_color::{ColorMode, SampleType};
 
-/// Everything File › Open reads: Labs Graphics, Photoshop, OpenRaster, Krita and Affinity documents, flat images, and
+/// Everything File › Open reads: Luigi Creative Studio, Photoshop, OpenRaster, Krita and Affinity documents, flat images, and
 /// Photoshop brushes (.abr), gradients (.grd), layer styles (.asl), swatches (.aco, .act, .ase) and keyboard shortcut sets
 /// (.kys), which go to the preset libraries and Edit › Keyboard Shortcuts.
 pub(super) const OPEN_EXTS: &[&str] = &[
-    "pcraft", "pdn", "ora", "xcf", "xcfgz", "gz", "kra", "krz", "psd", "psb", "psdt", "png", "jpg", "jpeg", "tif", "tiff", "webp", "gif", "bmp", "dib", "tga",
+    "labs", "pcraft", "pdn", "ora", "xcf", "xcfgz", "gz", "kra", "krz", "psd", "psb", "psdt", "png", "jpg", "jpeg", "tif", "tiff", "webp", "gif", "bmp", "dib", "tga",
     "ico", "qoi", "exr", "hdr", "pbm", "pgm", "ppm", "pnm", "pam", "pfm", "pcx", "dds", "xpm", "fits", "fit", "fts", "dpx", "cin", "dcm", "dicom", "dc3",
     "iff", "lbm", "ilbm", "heic", "heif", "hif", "dng", "cr2", "cr3", "nef", "nrw", "arw", "pef", "orf", "rw2", "raf", "abr", "grd", "asl", "svg", "svgz",
     "aco", "act", "ase", "kys", "af", "afdesign", "afphoto", "afpub",
@@ -24,7 +24,7 @@ const SVG_EXTS: &[&str] = &["svg", "svgz"];
 /// picker defaults to another filter.
 pub(super) const OPEN_FILTERS: &[(&str, &[&str])] = &[
     ("Photoshop", &["psd", "psb", "psdt"]),
-    ("Labs Graphics", &["pcraft"]),
+    ("Luigi Creative Studio", &["labs", "pcraft"]),
     ("Affinity", &["af", "afdesign", "afphoto", "afpub"]),
     ("Amiga IFF", &["iff", "lbm", "ilbm"]),
     ("BMP", &["bmp", "dib"]),
@@ -59,7 +59,7 @@ pub(super) const OPEN_FILTERS: &[(&str, &[&str])] = &[
     ("Keyboard Shortcuts", &["kys"]),
 ];
 
-/// File › Save As formats: (filter name, extensions). PSD, PSB and Labs Graphics's own format, which
+/// File › Save As formats: (filter name, extensions). PSD, PSB and Luigi Creative Studio's own format, which
 /// keep the most of a document, then the rest by name, so a long list stays easy to search. The
 /// filter matching the suggested name's extension comes first, so a .pcraft document saves as
 /// .pcraft by default and everything else keeps defaulting to PSD. The PSD type takes `.psb` too:
@@ -68,7 +68,7 @@ pub(super) const OPEN_FILTERS: &[(&str, &[&str])] = &[
 pub(super) const SAVE_FILTERS: &[(&str, &[&str])] = &[
     ("PSD Document", &["psd", "psb"]),
     ("PSB Large Document", &["psb"]),
-    ("Labs Graphics", &["pcraft"]),
+    ("Luigi Creative Studio", &["LABS", "pcraft"]),
     ("Amiga IFF", &["iff"]),
     ("BMP", &["bmp", "dib"]),
     ("Cineon", &["cin"]),
@@ -77,7 +77,7 @@ pub(super) const SAVE_FILTERS: &[(&str, &[&str])] = &[
     ("DPX", &["dpx"]),
     ("FITS", &["fits", "fit"]),
     ("GIF", &["gif"]),
-    // BMP and GIF are also in Photoshop's Save As list; ICO is Labs Graphics's own (#4357): up to
+    // BMP and GIF are also in Photoshop's Save As list; ICO is Luigi Creative Studio's own (#4357): up to
     // 256×256, with alpha.
     ("ICO", &["ico"]),
     ("JPEG", &["jpg", "jpeg"]),
@@ -114,17 +114,19 @@ impl SaveCopyFormats {
     }
 
     fn includes(self, ext: &str) -> bool {
+        let ext = ext.to_ascii_lowercase();
+        let ext = ext.as_str();
         match self {
             Self::Rgb8 => !matches!(ext, "cin" | "exr" | "hdr"),
             // JPEG XL can read floats, but its writer reduces them to integer samples.
             Self::Rgb32 => {
-                matches!(ext, "psd" | "psb" | "pcraft")
+                matches!(ext, "psd" | "psb" | "pcraft" | "labs")
                     || labsgraphics_codecs::from_extension(ext).is_some_and(|format| {
                         let caps = format.caps();
                         caps.write && caps.depths.contains(&labsgraphics_codecs::SampleType::F32) && caps.layouts.iter().any(|layout| layout.is_rgb())
                     })
             }
-            Self::Cmyk8 => matches!(ext, "psd" | "psb" | "pcraft" | "jpg" | "pdf" | "tif"),
+            Self::Cmyk8 => matches!(ext, "psd" | "psb" | "pcraft" | "labs" | "jpg" | "pdf" | "tif"),
         }
     }
 
@@ -181,14 +183,15 @@ fn save_filters(suggested: &Path, copy: Option<SaveCopyFormats>) -> Vec<(String,
         .collect();
     // The type the extension is first for (`.psb` starts on PSB, not on PSD's second extension),
     // else any type that lists it.
-    let own = v.iter().position(|(_, exts)| exts.first() == Some(&ext));
-    match own.or_else(|| v.iter().position(|(_, exts)| exts.contains(&ext))) {
+    let own = v.iter().position(|(_, exts)| exts.first().is_some_and(|e| e.eq_ignore_ascii_case(&ext)));
+    match own.or_else(|| v.iter().position(|(_, exts)| exts.iter().any(|e| e.eq_ignore_ascii_case(&ext)))) {
         Some(i) => {
             let (name, mut exts) = v.remove(i);
             // Windows adds the first type's first extension to a bare name: `cat.jpeg` stays
             // `.jpeg`, and `sky.fit` stays `.fit`.
-            exts.retain(|e| *e != ext);
-            exts.insert(0, ext);
+            exts.retain(|e| !e.eq_ignore_ascii_case(&ext));
+            // The native type is written in capitals: .LABS
+            exts.insert(0, if ext == "labs" { "LABS".to_string() } else { ext });
             v.insert(0, (name, exts));
         }
         None if !ext.is_empty() => v.insert(0, (ext.to_ascii_uppercase(), vec![ext])),

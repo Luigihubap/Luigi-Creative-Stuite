@@ -1,6 +1,6 @@
 name: Nightly macOS build
 
-# Builds the unsigned Apple-silicon Labs Graphics Nightly (packaging/macos/nightly.sh) on a hosted macOS
+# Builds the unsigned Apple-silicon Luigi Creative Studio Nightly (packaging/macos/nightly.sh) on a hosted macOS
 # runner and checks the archive as the Launcher unpacks it, ending with the bundle's version query
 # (packaging/macos/nightly-verify.sh --expect unsigned). No secrets and no environment: the real Nightly
 # is signed and notarized by the shared release-ref signer (craft-common-actions), which calls

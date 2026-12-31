@@ -33,10 +33,10 @@ def render(template: bytes, version: str, commit: str) -> bytes:
     for key in ASSOCIATIONS:
         data.pop(key, None)
     data.update(
-        CFBundleDisplayName="Labs Graphics Nightly",
-        CFBundleName="Labs Graphics Nightly",
+        CFBundleDisplayName="Luigi Creative Studio Nightly",
+        CFBundleName="Luigi Creative Studio Nightly",
         CFBundleIdentifier=IDENTIFIER,
-        CFBundleExecutable="Labs Graphics",
+        CFBundleExecutable="Luigi Creative Studio",
         CFBundleIconFile="labsgraphics-nightly",
         CFBundleShortVersionString=match[1],
         CFBundleVersion=match[1],

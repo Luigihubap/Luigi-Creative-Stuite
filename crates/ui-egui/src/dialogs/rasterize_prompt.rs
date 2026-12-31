@@ -143,7 +143,7 @@ fn stale_document(app: &LabsGraphicsApp, doc: u64) -> Option<String> {
 /// patch lands on the rasterized layer (#12121). Cancel does nothing.
 pub fn open_patch(app: &mut LabsGraphicsApp, kind: Kind, layer: labsgraphics_doc::LayerId, params: Value) -> DialogId {
     let prompt = StandardPrompt::custom(tl!(kind.message()).to_owned())
-        .title(tl!("Labs Graphics").to_owned())
+        .title(tl!("Luigi Creative Studio").to_owned())
         .button(PromptChoice::Proceed, tl!("OK").to_owned())
         .button(PromptChoice::Cancel, tl!("Cancel").to_owned())
         .tag(Rasterize { kind, doc: active_doc(app), layer: layer.0, filter: None, patch: Some(params) });
@@ -155,7 +155,7 @@ pub fn open_patch(app: &mut LabsGraphicsApp, kind: Kind, layer: labsgraphics_doc
 /// never replayed, so they change nothing.
 pub fn open(app: &mut LabsGraphicsApp, kind: Kind, layer: labsgraphics_doc::LayerId, _tool: Tool, _at: [f64; 3]) -> DialogId {
     let prompt = StandardPrompt::custom(tl!(kind.message()).to_owned())
-        .title(tl!("Labs Graphics").to_owned())
+        .title(tl!("Luigi Creative Studio").to_owned())
         .button(PromptChoice::Proceed, tl!("OK").to_owned())
         .button(PromptChoice::Cancel, tl!("Cancel").to_owned())
         .tag(Rasterize { kind, doc: active_doc(app), layer: layer.0, filter: None, patch: None });
@@ -194,7 +194,7 @@ pub fn filter_needs(app: &LabsGraphicsApp, id: &str) -> Option<(labsgraphics_doc
 pub fn intercept_filter(app: &mut LabsGraphicsApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
     let (layer, smart) = filter_needs(app, id)?;
     let mut prompt = StandardPrompt::custom(tl!(Kind::Type.message()).to_owned())
-        .title(tl!("Labs Graphics").to_owned())
+        .title(tl!("Luigi Creative Studio").to_owned())
         .button(PromptChoice::Proceed, tl!("Rasterize").to_owned());
     if smart {
         prompt = prompt.button(PromptChoice::Alternate, tl!("Convert to Smart Object").to_owned());

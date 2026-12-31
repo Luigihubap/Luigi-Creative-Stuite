@@ -1,4 +1,4 @@
-//! Geometry primitives shared by every Labs Graphics crate.
+//! Geometry primitives shared by every Luigi Creative Studio crate.
 //!
 //! Document space is integer pixels with the origin at the canvas top-left.
 //! Layers may extend beyond the canvas (negative coordinates are valid).

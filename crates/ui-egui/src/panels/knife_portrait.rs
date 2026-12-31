@@ -1,7 +1,7 @@
 //! The Auto Knife Portrait button and its window: sliders, a live preview, then OK or Cancel.
 use std::sync::Arc;
 
-use labsgraphics_paint::knife_portrait::{KnifeLook, knife_portrait};
+use labsgraphics_paint::knife_portrait::{Backdrop, KnifeLook, PaintStyle, Palette, knife_layers};
 
 use crate::LabsGraphicsApp;
 
@@ -15,8 +15,12 @@ struct Dialog {
     source: Arc<Vec<[f32; 4]>>,
     person: Option<Arc<Vec<f32>>>,
     size: [usize; 2],
-    shown: Option<(KnifeLook, bool, egui::TextureHandle)>,
+    shown: Option<(KnifeLook, Backdrop, bool, egui::TextureHandle)>,
     before: bool,
+    print: u32,
+    backdrop: Backdrop,
+    colour: [f32; 3],
+    paints: [[f32; 3]; 3],
     zoom: f32,
     center: egui::Vec2,
 }
@@ -61,6 +65,10 @@ fn open_dialog(app: &LabsGraphicsApp) -> Option<Dialog> {
         size: [sw, sh],
         shown: None,
         before: false,
+        print: 6000,
+        backdrop: Backdrop::Multi,
+        paints: [[0.86, 0.16, 0.45], [0.98, 0.62, 0.08], [0.12, 0.45, 0.75]],
+        colour: [0.12, 0.3, 0.32],
         zoom: 1.0,
         center: egui::Vec2::splat(0.5),
     })
@@ -95,25 +103,28 @@ pub(super) fn button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     let screen = ctx.content_rect().size();
     let modal = egui::Modal::new(id).show(&ctx, |ui| {
         ui.heading("Auto Knife Portrait");
-        let stale = open.shown.as_ref().is_none_or(|(look, before, _)| *look != open.look || *before != open.before);
+        let stale = open.shown.as_ref().is_none_or(|(look, backdrop, before, _)| *look != open.look || *backdrop != open.backdrop || *before != open.before);
         // Repaint once a slider is let go, not on every step of the drag.
         if stale && (open.shown.is_none() || !ui.input(|i| i.pointer.any_down())) {
             let [w, h] = open.size;
             let done = if open.before {
                 open.source.to_vec()
             } else {
-                knife_portrait(&open.source, w, h, open.person.as_ref().map(|m| m.as_slice()), open.look)
+                let (figure, ground) = knife_layers(&open.source, w, h, open.person.as_ref().map(|m| m.as_slice()), open.look, open.backdrop);
+                // With no background layer, the preview shows the cut-out on plain grey.
+                let ground = ground.unwrap_or_else(|| vec![[0.8, 0.8, 0.8, 1.0]; w * h]);
+                figure.iter().zip(ground).map(|(f, g)| [0, 1, 2, 3].map(|k| if k == 3 { 1.0 } else { f[k] * f[3] + g[k] * (1.0 - f[3]) })).collect()
             };
             let bytes: Vec<u8> = done.iter().flat_map(|p| p.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)).collect();
             let image = egui::ColorImage::from_rgba_unmultiplied(open.size, &bytes);
             let texture = ui.ctx().load_texture("knife_portrait_preview", image, egui::TextureOptions::LINEAR);
-            open.shown = Some((open.look, open.before, texture));
+            open.shown = Some((open.look, open.backdrop, open.before, texture));
         }
         let wide = screen.x > 700.0;
         let room = if wide { egui::vec2(screen.x - 380.0, screen.y - 140.0) } else { egui::vec2(screen.x - 48.0, screen.y * 0.4) };
         let layout = if wide { egui::Layout::left_to_right(egui::Align::Min) } else { egui::Layout::top_down(egui::Align::Min) };
         ui.with_layout(layout, |ui| {
-            if let Some((_, _, t)) = &open.shown {
+            if let Some((_, _, _, t)) = &open.shown {
                 let s = t.size_vec2();
                 let fit = (room.x.min(720.0) / s.x).min(room.y.min(720.0) / s.y).max(0.1);
                 super::studio_tools::zoom_view(ui, t.id(), s * fit, &mut open.zoom, &mut open.center);
@@ -121,11 +132,50 @@ pub(super) fn button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
             ui.vertical(|ui| {
                 egui::ScrollArea::vertical().max_height((screen.y - 180.0).max(200.0)).show(ui, |ui| {
                     let look = &mut open.look;
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut look.style, PaintStyle::Knife, "Knife");
+                        ui.selectable_value(&mut look.style, PaintStyle::Impasto, "Impasto");
+                        ui.selectable_value(&mut look.style, PaintStyle::Acrylic, "Acrylic");
+                    });
+                    ui.label("Colours");
+                    ui.horizontal_wrapped(|ui| {
+                        for (palette, name) in [(Palette::Bright, "Bright"), (Palette::Warm, "Warm"), (Palette::Cool, "Cool"), (Palette::Earth, "Earth")] {
+                            ui.selectable_value(&mut look.palette, palette, name);
+                        }
+                        if ui.selectable_label(matches!(look.palette, Palette::Custom(_)), "My colours").clicked() {
+                            look.palette = Palette::Custom(open.paints);
+                        }
+                    });
+                    if matches!(look.palette, Palette::Custom(_)) {
+                        ui.horizontal(|ui| {
+                            let mut changed = false;
+                            for paint in &mut open.paints {
+                                changed |= ui.color_edit_button_rgb(paint).changed();
+                            }
+                            if changed {
+                                look.palette = Palette::Custom(open.paints);
+                            }
+                        });
+                    }
+                    slider(ui, &mut look.contrast, "Light and dark", "Higher pushes the highlights and shadows apart");
                     slider(ui, &mut look.size, "Stroke size", "Width of the knife strokes");
                     slider(ui, &mut look.colour, "Colour", "0% keeps the photo's colours, 100% is fully multicoloured");
                     slider(ui, &mut look.thickness, "Paint thickness", "How raised the paint looks");
                     slider(ui, &mut look.likeness, "Likeness", "Higher keeps more of the eyes, nose and lips");
-                    slider(ui, &mut look.background, "New background", "Pale painted streaks. 0% keeps your background");
+                    ui.label("Background (on its own layer)");
+                    ui.horizontal_wrapped(|ui| {
+                        ui.selectable_value(&mut open.backdrop, Backdrop::Multi, "Multicolour");
+                        ui.selectable_value(&mut open.backdrop, Backdrop::Streaks, "Streaks");
+                        let mine = matches!(open.backdrop, Backdrop::Colour(_));
+                        if ui.selectable_label(mine, "My colour").clicked() {
+                            open.backdrop = Backdrop::Colour(open.colour);
+                        }
+                        ui.selectable_value(&mut open.backdrop, Backdrop::Original, "Photo's own");
+                        ui.selectable_value(&mut open.backdrop, Backdrop::None, "None");
+                    });
+                    if matches!(open.backdrop, Backdrop::Colour(_)) && ui.color_edit_button_rgb(&mut open.colour).changed() {
+                        open.backdrop = Backdrop::Colour(open.colour);
+                    }
                     if ui.button("New variation").clicked() {
                         look.seed = look.seed.wrapping_add(1);
                     }
@@ -133,6 +183,11 @@ pub(super) fn button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
                     if ui.button("Reset").clicked() {
                         open.look = KnifeLook::default();
                     }
+                    ui.label("Print size").on_hover_text("On OK, enlarges a smaller photo before painting. Undo twice to go back.");
+                    ui.radio_value(&mut open.print, 6000, "30 × 40 in (6000 px)");
+                    ui.radio_value(&mut open.print, 4500, "30 × 30 in (4500 px)");
+                    ui.radio_value(&mut open.print, 0, "Keep photo size");
+                    ui.label("The preview is small. Press OK to see full detail.");
                     ui.label("Tip: select the person first for a cleaner background.");
                     ui.separator();
                     ui.horizontal(|ui| {
@@ -145,12 +200,33 @@ pub(super) fn button(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
     });
     if ok {
         let l = open.look;
+        let style = match l.style {
+            PaintStyle::Knife => "knife",
+            PaintStyle::Impasto => "impasto",
+            PaintStyle::Acrylic => "acrylic",
+        };
+        let backdrop = match open.backdrop {
+            Backdrop::Multi => "multi",
+            Backdrop::Streaks => "streaks",
+            Backdrop::Colour(_) => "colour",
+            Backdrop::Original => "original",
+            Backdrop::None => "none",
+        };
+        let (palette, paints) = match l.palette {
+            Palette::Bright => ("bright", open.paints),
+            Palette::Warm => ("warm", open.paints),
+            Palette::Cool => ("cool", open.paints),
+            Palette::Earth => ("earth", open.paints),
+            Palette::Custom(own) => ("custom", own),
+        };
         let params = serde_json::json!({
+            "palette": palette, "paletteColours": paints, "contrast": l.contrast,
+            "style": style, "printSide": open.print, "backdrop": backdrop, "backdropColour": open.colour,
             "size": l.size, "colour": l.colour, "thickness": l.thickness, "likeness": l.likeness,
             "background": l.background, "seed": l.seed,
         });
         match app.run("paint.knifePortrait", params) {
-            Ok(_) => app.ui.status = "Auto Knife Portrait added as a new layer".into(),
+            Ok(_) => app.ui.status = "Auto Knife Portrait added: person and background on separate layers".into(),
             Err(e) => app.ui.status = e,
         }
     }

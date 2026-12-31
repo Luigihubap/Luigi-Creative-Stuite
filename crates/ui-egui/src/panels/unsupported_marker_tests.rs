@@ -1,4 +1,4 @@
-//! The mark a Layers panel row carries from the document: a warning on an adjustment Labs Graphics
+//! The mark a Layers panel row carries from the document: a warning on an adjustment Luigi Creative Studio
 //! keeps as imported but cannot render (#6541).
 
 use craft::layers::ui::tree::LayerTree;

@@ -298,7 +298,7 @@ mod tests {
         assert!(!adj.to_string().contains('_'), "{adj}");
     }
 
-    /// #6541: an adjustment Labs Graphics keeps but cannot render is reported as such, not as an Invert.
+    /// #6541: an adjustment Luigi Creative Studio keeps but cannot render is reported as such, not as an Invert.
     #[test]
     fn an_unsupported_adjustment_layer_is_reported_as_kept_not_rendered() {
         let mut s = crate::session();

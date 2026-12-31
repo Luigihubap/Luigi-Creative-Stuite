@@ -1,12 +1,12 @@
-//! The craft framework's runtime on Labs Graphics's context, hosted through `craft::ui::shell::embed`
+//! The craft framework's runtime on Luigi Creative Studio's context, hosted through `craft::ui::shell::embed`
 //! (craft-libs docs/craft-framework.md 2.2, "Host the runtime from your own eframe `App`"):
-//! installed once with Labs Graphics's fonts, then given Labs Graphics's preferences before each frame.
+//! installed once with Luigi Creative Studio's fonts, then given Luigi Creative Studio's preferences before each frame.
 //!
 //! eframe's `ui` calls `embed::before_ui` first, which hands the runtime the native window (on
 //! Windows the runtime answers its hit test: resize edges, the title bar's move area, snap
 //! layouts) and fits the window to its monitor once.
 //!
-//! The `craft` facade features Labs Graphics enables for this: `text`, `text-font-picker`,
+//! The `craft` facade features Luigi Creative Studio enables for this: `text`, `text-font-picker`,
 //! `font-manager`, `menu`, `timeline` and `print`, plus `dialogs` on native targets.
 
 use labsgraphics_engine::actions_cmds::ActionsExt;
@@ -66,7 +66,7 @@ pub(crate) fn placement_store(settings: Option<&std::path::Path>) -> Option<Arc<
 /// Only `theme::install_runtime` calls it.
 pub(crate) fn install(ctx: &egui::Context, fonts: &UiFonts<'_>, frame: Option<Decision>, settings: Option<&std::path::Path>) {
     // The wheel zooms with the canvas's own keys and scrolls sideways with Shift or Command, as
-    // Labs Graphics's input always has.
+    // Luigi Creative Studio's input always has.
     let wheel = WheelModifiers::new(egui::Modifiers::NONE, egui::Modifiers::SHIFT | egui::Modifiers::COMMAND);
     let wake = ctx.clone();
     let mut spec = InstallSpec::new(ShellInfo::default().backend(Backend::from_env()), Arc::new(Desktop))
@@ -99,7 +99,7 @@ pub(crate) fn install(ctx: &egui::Context, fonts: &UiFonts<'_>, frame: Option<De
 #[cfg(test)]
 type TestBody = Box<dyn FnMut(&mut egui::Ui, &mut LabsGraphicsApp)>;
 
-/// What Labs Graphics keeps for the framework: the `Host` its components read services from, and
+/// What Luigi Creative Studio keeps for the framework: the `Host` its components read services from, and
 /// the host of the framework dialogs it opens.
 pub struct Framework {
     /// A test harness's own pass body, run in place of the app's frame (see [`BuildApp`]).
@@ -149,7 +149,7 @@ pub struct Framework {
     pub(crate) delivered: Vec<Fired>,
     /// The suite's theme selection, shared with the other Craft apps.
     suite: SuiteClient,
-    /// The theme slots and mode as Labs Graphics's preferences and the suite last agreed on them.
+    /// The theme slots and mode as Luigi Creative Studio's preferences and the suite last agreed on them.
     synced: Option<ThemePrefs>,
     /// The preferences' rev `synced` was taken at: with no suite move since, nothing to sync.
     synced_rev: Option<u64>,
@@ -197,7 +197,7 @@ impl ThemePrefs {
         ThemePrefs { mode: i.appearance_mode, dark: i.dark_theme.clone(), light: i.light_theme.clone(), size: i.density }
     }
 
-    /// What the suite shows: its chosen fields, else Labs Graphics's defaults.
+    /// What the suite shows: its chosen fields, else Luigi Creative Studio's defaults.
     fn of_suite(choice: &SuiteChoice) -> Self {
         let defaults = defaults();
         let shown = choice.with_defaults(&defaults);
@@ -245,7 +245,7 @@ fn app_density(size: Size) -> UiDensity {
     }
 }
 
-/// The suite's size for Labs Graphics's density preference; the root resolves its tokens under it.
+/// The suite's size for Luigi Creative Studio's density preference; the root resolves its tokens under it.
 fn suite_size(density: UiDensity) -> Size {
     match density {
         UiDensity::Compact => Size::Compact,
@@ -253,12 +253,12 @@ fn suite_size(density: UiDensity) -> Size {
     }
 }
 
-/// Labs Graphics's theme in the dark mode when nobody chose one: Pro (Medium Gray).
+/// Luigi Creative Studio's theme in the dark mode when nobody chose one: Pro (Medium Gray).
 const DEFAULT_DARK: &str = "craft.artcraft";
-/// Labs Graphics's theme in the light mode when nobody chose one: Pro (Light).
+/// Luigi Creative Studio's theme in the light mode when nobody chose one: Pro (Light).
 const DEFAULT_LIGHT: &str = "craft.pro";
 
-/// What Labs Graphics shows for each suite field nobody has chosen: Pro (Medium Gray) in the dark
+/// What Luigi Creative Studio shows for each suite field nobody has chosen: Pro (Medium Gray) in the dark
 /// mode, Pro in the light, and the dark mode, with the Creative component set.
 fn defaults() -> AppDefaults {
     let theme = |id: &str| ThemeId::parse(id).unwrap_or_else(|_| ThemeId::suite_default());
@@ -271,7 +271,7 @@ fn defaults() -> AppDefaults {
     }
 }
 
-/// Labs Graphics's size overrides: Photoshop's panel dock width, and 12-point Label and Mono text in the compact density.
+/// Luigi Creative Studio's size overrides: Photoshop's panel dock width, and 12-point Label and Mono text in the compact density.
 const SIZES: &[u8] = include_bytes!("sizes.json");
 
 /// The size overrides, parsed once: the root keeps one `Arc` so the runtime's token and hit-size caches, which key on
@@ -281,7 +281,7 @@ fn app_sizes() -> &'static Arc<AppSizes> {
     &SIZES_ONCE
 }
 
-/// The root values Labs Graphics gives the runtime before the theme, mode, scale and direction: the
+/// The root values Luigi Creative Studio gives the runtime before the theme, mode, scale and direction: the
 /// contrast, size and sizes a theme's tokens resolve under.
 fn base_root() -> RootEnv {
     let mut root = RootEnv::new();
@@ -304,7 +304,7 @@ impl Default for Framework {
 
 fn build_host(sections: &Arc<PrefSections>, lang: &str, files: Option<&Arc<dyn Files>>) -> Host {
     let i18n = i18n::framework_i18n();
-    let mut builder = Host::builder(AppInfo { id: "labsgraphics", name: "Labs Graphics", version: env!("CARGO_PKG_VERSION") })
+    let mut builder = Host::builder(AppInfo { id: "labsgraphics", name: "Luigi Creative Studio", version: env!("CARGO_PKG_VERSION") })
         .i18n(Arc::clone(i18n))
         .settings(Arc::clone(sections) as Arc<dyn SectionStore>)
         .jobs(craft::host::default_jobs());
@@ -376,7 +376,7 @@ impl Framework {
         self.sections.sync(session);
     }
 
-    /// The input for the coming frame, from Labs Graphics's preferences: the held states of every command
+    /// The input for the coming frame, from Luigi Creative Studio's preferences: the held states of every command
     /// source, the held catalog and overrides, and `gate` over the commands.
     fn frame_input(
         &mut self,
@@ -505,9 +505,9 @@ impl Framework {
         changed
     }
 
-    /// The theme `id` to show in the dark or light mode: Labs Graphics's palette for it, else its
+    /// The theme `id` to show in the dark or light mode: Luigi Creative Studio's palette for it, else its
     /// tokens resolved from the suite's definition under the root's contrast, size and sizes, as
-    /// the runtime resolves its own. A theme the suite can't resolve shows as Labs Graphics's default
+    /// the runtime resolves its own. A theme the suite can't resolve shows as Luigi Creative Studio's default
     /// for the mode.
     pub(crate) fn theme_for(&self, id: &ThemeId, dark: bool, ctx: &egui::Context) -> AppTheme {
         #[cfg(test)]
@@ -552,7 +552,7 @@ impl Framework {
         }
     }
 
-    /// The name of theme `id` for a menu: Labs Graphics's own name for its palettes, else the suite's.
+    /// The name of theme `id` for a menu: Luigi Creative Studio's own name for its palettes, else the suite's.
     pub(crate) fn theme_name(&self, id: &ThemeId, dark: bool) -> String {
         AppTheme::palette_label(id.as_str(), dark)
             .map(str::to_owned)
@@ -587,7 +587,7 @@ impl Framework {
     }
 
     /// Takes the runtime's keymap overrides built from `key` ([`Self::overrides_key`]). The pane
-    /// moves are unbound in the overrides, because Labs Graphics's own table binds F6 and Shift+F6
+    /// moves are unbound in the overrides, because Luigi Creative Studio's own table binds F6 and Shift+F6
     /// (Window › Color, Select › Modify › Feather) until those are a framework `CommandSet`. The
     /// held `Arc` is replaced only when the bindings differ, so the runtime rebuilds its keymap
     /// only on a change.
@@ -732,7 +732,7 @@ pub(crate) fn run_command(app: &mut LabsGraphicsApp, ctx: &egui::Context, comman
 
 impl LabsGraphicsApp {
     /// Before each frame (`raw_input_hook`): the runtime's output of the last frame, and its
-    /// input for this one. Of the output, Labs Graphics keeps the fired commands (`shortcuts::handle`
+    /// input for this one. Of the output, Luigi Creative Studio keeps the fired commands (`shortcuts::handle`
     /// runs them), the commands the canvas ran (`record_view_commands`, in `logic`) and whether a
     /// component refused its input.
     pub(crate) fn framework_before_input(&mut self, ctx: &egui::Context) {
@@ -773,13 +773,13 @@ impl LabsGraphicsApp {
         });
     }
 
-    /// Whether a dialog is open, Labs Graphics's own or a framework one: the canvas, shortcuts, menus and tools under it
+    /// Whether a dialog is open, Luigi Creative Studio's own or a framework one: the canvas, shortcuts, menus and tools under it
     /// take no input.
     pub fn dialog_open(&self) -> bool {
         self.skin_lab.is_some() || !self.framework.dialogs.stack().is_empty()
     }
 
-    /// How many dialogs are open, Labs Graphics's own and framework ones.
+    /// How many dialogs are open, Luigi Creative Studio's own and framework ones.
     pub fn dialog_count(&self) -> usize {
         self.framework.dialogs.stack().ids().count()
     }
@@ -790,7 +790,7 @@ impl LabsGraphicsApp {
     }
 }
 
-/// The framework's settings sections, kept in Labs Graphics's preferences (`Preferences::sections`).
+/// The framework's settings sections, kept in Luigi Creative Studio's preferences (`Preferences::sections`).
 /// Components write from inside a pass, where the session isn't reachable: the tables wait here
 /// and reach the preferences before the next frame.
 #[derive(Default)]
@@ -863,7 +863,7 @@ impl SectionStore for PrefSections {
 }
 
 /// One frame with the runtime installed on a fresh context, running only the root window's close
-/// path with Labs Graphics's decision, as `logic` does.
+/// path with Luigi Creative Studio's decision, as `logic` does.
 #[cfg(test)]
 pub(crate) fn close_path_frame(app: &mut LabsGraphicsApp, input: egui::RawInput) -> egui::FullOutput {
     let ctx = app.ctx().clone();
@@ -976,7 +976,7 @@ mod tests {
         assert_eq!(store.read("one"), None);
     }
 
-    /// Every theme Labs Graphics has a palette for names a framework built-in.
+    /// Every theme Luigi Creative Studio has a palette for names a framework built-in.
     #[test]
     fn every_palette_theme_is_a_builtin() {
         let builtins = craft::theme::builtins();
@@ -986,7 +986,7 @@ mod tests {
         assert_eq!(crate::theme::AppTheme::pro_medium().id().as_str(), "craft.artcraft");
     }
 
-    /// The size overrides Labs Graphics ships read without an error, so none is dropped at startup.
+    /// The size overrides Luigi Creative Studio ships read without an error, so none is dropped at startup.
     #[test]
     fn the_size_overrides_parse() {
         if let Err(errors) = craft::theme::AppSizes::parse(super::SIZES) {

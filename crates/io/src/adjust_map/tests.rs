@@ -323,14 +323,14 @@ fn color_lookup_keeps_a_3dl_or_look_file_as_loaded() {
 fn color_lookup_table_without_matching_file_is_saved_as_cube_named_to_match() {
     let a = parse(b"clrL", &clrl_block("LUTFormat3DL", &inverting_3dl(), "Invert.3DL"), None, Channels::Rgb);
     let Adjustment::ColorLookup { name, size, tetrahedral, dither, source, .. } = a else { panic!("{a:?}") };
-    // The table no longer matches the stored file (changed in Labs Graphics): the bytes are stale.
+    // The table no longer matches the stored file (changed in Luigi Creative Studio): the bytes are stale.
     let id = craft_cms::lutfile::LutFile::identity(2).unwrap().data;
     let edited = Adjustment::ColorLookup { name, lut: Some(std::sync::Arc::new(id.clone())), size, tetrahedral, dither, source };
     let d = written_clrl(&edited);
     assert_eq!(desc_enum(&d, "LUTFormat"), Some(&b"LUTFormatCUBE"[..]));
     assert_eq!(desc_text(&d, "LUT3DFileName").as_deref(), Some("Invert.cube"));
     assert_eq!(craft_cms::lutfile::parse("x.cube", raw(&d, "LUT3DFileData")).unwrap().data, id);
-    // A table made in Labs Graphics (no file) named like another format is also renamed.
+    // A table made in Luigi Creative Studio (no file) named like another format is also renamed.
     let made =
         Adjustment::ColorLookup { name: "Grade.look".into(), lut: Some(std::sync::Arc::new(id)), size: 2, tetrahedral: false, dither: false, source: None };
     let d = written_clrl(&made);
@@ -541,7 +541,7 @@ fn photo_filter_golden_blocks() {
     assert_eq!(color, [1.0, 32768.0 / 65535.0, 0.0]);
     assert_eq!(density, 0.4);
     assert_eq!(write(&a)[0].1, v2, "version 2 RGB is written back byte-exact");
-    // Older Labs Graphics files used only one padding byte (18 bytes); keep importing them,
+    // Older Luigi Creative Studio files used only one padding byte (18 bytes); keep importing them,
     // but never produce that Photoshop-incompatible length again.
     assert_eq!(parse(b"phfl", &v2[..18], None, Channels::Rgb), a);
     for preserve_luminosity in [false, true] {

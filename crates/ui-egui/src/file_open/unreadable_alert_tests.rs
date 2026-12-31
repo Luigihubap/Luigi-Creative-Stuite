@@ -45,7 +45,7 @@ fn memory_id(app: &LabsGraphicsApp) -> DialogId {
 }
 
 fn expected(name: &str) -> String {
-    format!("Could not open \"{name}\" because Labs Graphics does not recognize this type of file.")
+    format!("Could not open \"{name}\" because Luigi Creative Studio does not recognize this type of file.")
 }
 
 fn png() -> Vec<u8> {
@@ -156,7 +156,7 @@ fn several_failed_files_each_get_one_alert_and_valid_files_still_open() {
     assert!(app.framework.dialogs.take_keyed::<OpenFailureAlert>().is_none(), "the consumer drains both instance-bound acknowledgements");
 
     // The per-file consumer owns only its wrapper, even though a plain alert also answers ().
-    let plain = app.framework.dialogs.open(HostedAlert::new(Alert::new("Labs Graphics", "unrelated alert")));
+    let plain = app.framework.dialogs.open(HostedAlert::new(Alert::new("Luigi Creative Studio", "unrelated alert")));
     assert!(app.framework.dialogs.confirm_by_id(&app_ctx, plain));
     take_open_alerts(&mut app, &app_ctx);
     assert!(matches!(app.framework.dialogs.take::<HostedAlert>(), Some(DialogResult::Ok(()))));

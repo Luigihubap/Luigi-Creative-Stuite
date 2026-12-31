@@ -362,7 +362,7 @@ pub(crate) fn retarget_gradient_map(data: &mut [u8], target: &Adjustment, channe
     }
 }
 
-/// `true` for a `grdm` block exactly as older Labs Graphics builds wrote it: [`write_gradient_map`]'s
+/// `true` for a `grdm` block exactly as older Luigi Creative Studio builds wrote it: [`write_gradient_map`]'s
 /// output without the two padding bytes, which makes Photoshop refuse the file (#8070). Blocks
 /// from other writers, whatever their length, are not matched.
 pub(crate) fn is_unpadded_labsgraphics_gradient_map(data: &[u8]) -> bool {
@@ -682,7 +682,7 @@ fn parse_channel_mixer(d: &[u8]) -> Option<Adjustment> {
 /// image has no black ink). A monochrome block may carry only its first record (the mix the
 /// black ink gets); no Photoshop sample of one exists yet, and an unedited one is saved back as
 /// it was read.
-/// A Channel Mixer block Labs Graphics wrote in its RGB layout before CMYK mixers were read
+/// A Channel Mixer block Luigi Creative Studio wrote in its RGB layout before CMYK mixers were read
 /// ([`encode::channel_mixer`]): its fourth record repeats the first and no record uses the black
 /// source. Read as CMYK rows, that fourth record would set the black ink to the cyan mix
 /// (`K' = C`), so such a block in a CMYK document keeps the RGB reading it had. A CMYK block

@@ -1,6 +1,6 @@
 [package]
 name = "labsgraphics-raw"
-description = "Labs Graphics camera-raw develop pipeline over craft-raw's format-neutral decoded sensor model"
+description = "Luigi Creative Studio camera-raw develop pipeline over craft-raw's format-neutral decoded sensor model"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

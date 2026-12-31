@@ -21,11 +21,11 @@ use labsgraphics_automation::args::{AutomationArgs, ControlArgs, blank_env_is_un
 
 use crate::presentation;
 
-/// Opens Labs Graphics with the given files
+/// Opens Luigi Creative Studio with the given files
 #[derive(Parser)]
 #[command(name = "labsgraphics", version = labsgraphics_engine::build_info::long_version_static(), after_help = ENVIRONMENT)]
 pub(crate) struct LaunchArgs {
-    /// Files to open. On Windows and Linux they open as new tabs in the Labs Graphics already running.
+    /// Files to open. On Windows and Linux they open as new tabs in the Luigi Creative Studio already running.
     /// Put `--` before a name that starts with `-`
     pub(crate) files: Vec<PathBuf>,
     /// Start with the CPU renderer for this launch (after a graphics driver crash)
@@ -35,7 +35,7 @@ pub(crate) struct LaunchArgs {
     /// or off is off; empty is unset)
     #[arg(long, env = "PHOTOCRAFT_IN_WINDOW_MENUS", value_parser = FalseyValueParser::new())]
     pub(crate) in_window_menus: bool,
-    /// Windows and Linux: start a separate Labs Graphics instead of opening the files in the one
+    /// Windows and Linux: start a separate Luigi Creative Studio instead of opening the files in the one
     /// already running
     #[arg(long)]
     pub(crate) new_instance: bool,

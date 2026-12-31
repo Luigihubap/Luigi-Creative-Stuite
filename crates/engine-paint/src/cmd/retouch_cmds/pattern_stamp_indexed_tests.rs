@@ -148,7 +148,7 @@ fn an_indexed_source_pattern_paints_in_other_documents_as_before() {
 
 /// The one measured row of #12887 this change knowingly does not keep: the reference refuses an
 /// Indexed pattern from ANOTHER image, whose colours are not in the document's colour table, and
-/// paints only the one that carries that table. Labs Graphics records the source mode, not the table,
+/// paints only the one that carries that table. Luigi Creative Studio records the source mode, not the table,
 /// so this paints - the deviation tracked as #16642, pinned here exactly as it behaves, with the
 /// landed colours shown to be outside the document's own table.
 #[test]

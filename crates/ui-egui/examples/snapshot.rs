@@ -1,4 +1,4 @@
-//! Render the full Labs Graphics UI offscreen (no window, no focus stealing) and save a PNG.
+//! Render the full Luigi Creative Studio UI offscreen (no window, no focus stealing) and save a PNG.
 //!
 //! ```sh
 //! cargo run --release -p labsgraphics-ui-egui --example snapshot -- \

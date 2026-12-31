@@ -4,13 +4,13 @@
 //! app may start, quit or move to another port while the MCP client stays connected, and the MCP
 //! client's own start never opens a window.
 //!
-//! While agents may use the app but it is closed, When Labs Graphics Is Closed (or `--when-closed`)
+//! While agents may use the app but it is closed, When Luigi Creative Studio Is Closed (or `--when-closed`)
 //! decides: start the app and wait for it, serve a headless session with the folders chosen in
 //! the app, or report an error that says what to do. A session that went headless stays headless
 //! for the rest of the MCP session, so documents don't move under the agent.
 //!
 //! The lookup itself is the framework's, shared by every Craft app
-//! (`craft::automation::agents::Live`); this module supplies Labs Graphics's parts: its saved
+//! (`craft::automation::agents::Live`); this module supplies Luigi Creative Studio's parts: its saved
 //! preferences, its window client ([`BridgeClient`]) and its headless session ([`Headless`]).
 
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ pub use craft::automation::agents::{LAUNCH_TIMEOUT, LaunchFn};
 pub type PrepareFn = Box<dyn Fn(&mut Headless) + Send + Sync>;
 
 /// The app's name in the lookup's messages.
-const APP_NAME: &str = "Labs Graphics";
+const APP_NAME: &str = "Luigi Creative Studio";
 /// The desktop app's file name beside the CLI (without `.exe`).
 const APP_EXE: &str = "labsgraphics";
 
@@ -52,7 +52,7 @@ pub struct LiveConfig {
     pub allowed: fn(&labsgraphics_engine::prefs::Integrations) -> bool,
     /// Prepares a headless session before its first call (the CLI's `--gpu` / `--no-gpu`).
     pub prepare_headless: Option<PrepareFn>,
-    /// The default agent folder for an empty folder setting: `Documents/ArtCraft/Agents/Labs Graphics`
+    /// The default agent folder for an empty folder setting: `Documents/ArtCraft/Agents/Luigi Creative Studio`
     /// (`craft::control::agents::default_folder`); tests replace it.
     pub default_folder: Option<PathBuf>,
 }

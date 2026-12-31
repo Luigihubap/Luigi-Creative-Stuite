@@ -1,4 +1,4 @@
-//! The Glyphs panel body: the framework's `GlyphsPanel` over Labs Graphics's text engine.
+//! The Glyphs panel body: the framework's `GlyphsPanel` over Luigi Creative Studio's text engine.
 
 use std::hash::{Hash, Hasher};
 

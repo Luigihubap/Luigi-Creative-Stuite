@@ -27,7 +27,7 @@ impl Default for Runtime {
     fn default() -> Self {
         Self {
             #[cfg(not(target_arch = "wasm32"))]
-            // Update checks are off: they would look at the original project's releases, and Labs Graphics has no update server yet.
+            // Update checks are off: they would look at the original project's releases, and Luigi Creative Studio has no update server yet.
             updater: None,
             #[cfg(not(target_arch = "wasm32"))]
             result_dialog: None,
@@ -40,7 +40,7 @@ impl Default for Runtime {
 /// Help ▸ Check for Updates: starts a check whose outcome the result window shows.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn check(app: &mut LabsGraphicsApp, _ctx: &egui::Context, _params: Value) -> Result<Value, String> {
-    let updater = app.updates_rt.updater.as_mut().ok_or("Nightly updates are managed by ArtCraft Launcher")?;
+    let updater = app.updates_rt.updater.as_mut().ok_or("Nightly updates are managed by the Luigi Creative Studio launcher")?;
     updater.check_now();
     app.ui.updates_open = true;
     Ok(serde_json::json!({"status": "checking"}))
@@ -155,7 +155,7 @@ pub fn preview_release(app: &mut LabsGraphicsApp, version: &str, url: &str) {
     updater.offer(craft::update::Release {
         tag: format!("v{version}"),
         version: craft::update::parse_version(version),
-        name: format!("Labs Graphics {version}"),
+        name: format!("Luigi Creative Studio {version}"),
         html_url: url.into(),
         ..Default::default()
     });
