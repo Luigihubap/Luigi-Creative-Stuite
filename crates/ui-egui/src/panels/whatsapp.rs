@@ -1,12 +1,21 @@
-//! The WhatsApp panel: opens the official WhatsApp apps, brings downloaded pictures in, makes
+//! The WhatsApp panel: shows the official WhatsApp Web beside the canvas (Windows), opens the official WhatsApp apps, brings downloaded pictures in, makes
 //! watermarked preview copies and exports the clean final artwork. It never reads chats, never sends
 //! anything by itself and shows no connection status, because WhatsApp offers no official way to.
 
 #[cfg(target_arch = "wasm32")]
-pub(crate) fn show(_app: &mut crate::LabsGraphicsApp, _ctx: &egui::Context) {}
+pub(crate) fn show(_app: &mut crate::LabsGraphicsApp, _ctx: &egui::Context, _area: egui::Rect) {}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn side_panel(_app: &mut crate::LabsGraphicsApp, ui: &mut egui::Ui, _frame: &eframe::Frame) -> egui::Rect {
+    ui.ctx().content_rect()
+}
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::show;
+pub(crate) use desktop::{show, side_panel};
+
+#[cfg(windows)]
+#[path = "whatsapp_web.rs"]
+mod web;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
@@ -49,6 +58,8 @@ mod desktop {
 
     struct Hub {
         open: bool,
+        /// Whether the WhatsApp Web side panel shows.
+        web: bool,
         phone: String,
         message: String,
         watch: bool,
@@ -76,6 +87,7 @@ mod desktop {
             let (tx, rx) = channel();
             Self {
                 open: false,
+                web: false,
                 phone: String::new(),
                 message: String::new(),
                 watch: false,
@@ -115,11 +127,7 @@ mod desktop {
     fn downloads() -> Vec<PathBuf> {
         let Some(dir) = dirs::download_dir() else { return Vec::new() };
         let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
-        entries
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| IMAGES.iter().any(|i| x.eq_ignore_ascii_case(i))))
-            .collect()
+        entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| IMAGES.iter().any(|i| x.eq_ignore_ascii_case(i)))).collect()
     }
 
     /// New pictures in Downloads, once their size has stopped changing.
@@ -435,7 +443,100 @@ mod desktop {
         }
     }
 
-    pub(crate) fn show(app: &mut LabsGraphicsApp, ctx: &egui::Context) {
+    /// Starts watching Downloads, if it is not watched yet. Only pictures that arrive from now on count.
+    #[cfg(windows)]
+    fn start_watching(hub: &mut Hub) {
+        if !hub.watch {
+            hub.watch = true;
+            hub.seen = downloads().into_iter().collect();
+            hub.sizes.clear();
+            hub.found.clear();
+        }
+    }
+
+    /// WhatsApp Web in a panel at the right edge, with the newly downloaded pictures above it. Returns the
+    /// room left for floating windows, which must stay off the browser: it draws over everything.
+    #[cfg(windows)]
+    pub(crate) fn side_panel(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, frame: &eframe::Frame) -> egui::Rect {
+        let ctx = ui.ctx().clone();
+        let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
+        let mut hub = lock.lock().unwrap_or_else(|e| e.into_inner());
+        let mut area = ctx.content_rect();
+        if !hub.web {
+            super::web::hide();
+            return area;
+        }
+        let shown = egui::Panel::right("luigi-whatsapp-web").resizable(true).default_size(420.0).size_range(340.0..=700.0).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.strong("WhatsApp");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("Close").clicked() {
+                        hub.web = false;
+                    }
+                    if ui.button("Send tools").on_hover_text("Preview copies, watermark and final export").clicked() {
+                        hub.open = !hub.open;
+                    }
+                    if ui.button("Reload").clicked() {
+                        super::web::reload();
+                    }
+                });
+            });
+            let mut done = None;
+            for (i, path) in hub.found.iter().enumerate().rev().take(3) {
+                ui.group(|ui| {
+                    ui.add(egui::Label::new(format!("Downloaded: {}", file_name(path))).truncate());
+                    ui.horizontal(|ui| {
+                        if ui.button("Add to workspace").clicked() {
+                            let add = if app.session.active().is_some() { Picked::Place(path.clone()) } else { Picked::Open(path.clone()) };
+                            done = Some((i, Some(add)));
+                        }
+                        if ui.button("Open alone").clicked() {
+                            done = Some((i, Some(Picked::Open(path.clone()))));
+                        }
+                        if ui.button("Ignore").clicked() {
+                            done = Some((i, None));
+                        }
+                    });
+                });
+            }
+            if let Some((i, action)) = done {
+                hub.found.remove(i);
+                if let Some(action) = action {
+                    let _ = hub.tx.send(action);
+                    ui.ctx().request_repaint();
+                }
+            }
+            if !hub.status.is_empty() {
+                ui.label(&hub.status);
+            }
+            let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+            rect
+        });
+        area.max.x = shown.response.rect.left();
+        // The browser would cover a dialog or menu that reaches into its room, so it steps aside for them.
+        let rect = shown.inner;
+        let covered = app.dialog_open()
+            || ctx.memory(|m| {
+                m.areas()
+                    .visible_layer_ids()
+                    .iter()
+                    .filter(|layer| matches!(layer.order, egui::Order::Foreground | egui::Order::Tooltip))
+                    .any(|layer| m.area_rect(layer.id).is_some_and(|r| r.intersects(rect.shrink(1.0))))
+            });
+        if !hub.web || covered {
+            super::web::hide();
+        } else if let Err(e) = super::web::show(&ctx, frame, rect) {
+            hub.status = format!("WhatsApp could not open inside the app: {e}");
+        }
+        area
+    }
+
+    #[cfg(not(windows))]
+    pub(crate) fn side_panel(_app: &mut LabsGraphicsApp, ui: &mut egui::Ui, _frame: &eframe::Frame) -> egui::Rect {
+        ui.ctx().content_rect()
+    }
+
+    pub(crate) fn show(app: &mut LabsGraphicsApp, ctx: &egui::Context, area: egui::Rect) {
         let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
         let mut hub = lock.lock().unwrap_or_else(|e| e.into_inner());
         if hub.watch {
@@ -444,13 +545,24 @@ mod desktop {
         }
         take_picked(app, ctx, &mut hub);
 
-        egui::Area::new(egui::Id::new("luigi-whatsapp-launcher")).anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-12.0, -44.0)).show(ctx, |ui| {
-            let label = if hub.found.is_empty() { "WhatsApp".to_owned() } else { format!("WhatsApp ({} new)", hub.found.len()) };
-            let text = egui::RichText::new(label).strong().color(egui::Color32::WHITE);
-            if ui.add(egui::Button::new(text).fill(GREEN).corner_radius(16.0).min_size(egui::vec2(0.0, 32.0))).clicked() {
-                hub.open = !hub.open;
-            }
-        });
+        egui::Area::new(egui::Id::new("luigi-whatsapp-launcher"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 12.0, -44.0))
+            .show(ctx, |ui| {
+                let label = if hub.found.is_empty() { "WhatsApp".to_owned() } else { format!("WhatsApp ({} new)", hub.found.len()) };
+                let text = egui::RichText::new(label).strong().color(egui::Color32::WHITE);
+                if ui.add(egui::Button::new(text).fill(GREEN).corner_radius(16.0).min_size(egui::vec2(0.0, 32.0))).clicked() {
+                    if cfg!(windows) {
+                        hub.web = !hub.web;
+                        #[cfg(windows)]
+                        if hub.web {
+                            start_watching(&mut hub);
+                        }
+                        ui.ctx().request_repaint();
+                    } else {
+                        hub.open = !hub.open;
+                    }
+                }
+            });
 
         let mut open = hub.open;
         // A window: drag its title to move it, its edges to resize it, the arrow to collapse it.
@@ -460,7 +572,8 @@ mod desktop {
             .collapsible(true)
             .default_width(330.0)
             .default_height(520.0)
-            .default_pos(egui::pos2(700.0, 90.0))
+            .default_pos(egui::pos2(area.right() - 360.0, 90.0))
+            .constrain_to(area)
             .vscroll(true)
             .show(ctx, |ui| body(app, ui, &mut hub));
         hub.open = open;

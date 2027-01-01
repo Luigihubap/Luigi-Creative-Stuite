@@ -105,3 +105,7 @@ toml = "1"
 [[example]]
 name = "flat_open_bench"
 test = true
+
+[target.'cfg(windows)'.dependencies]
+# WhatsApp Web inside the window, on the WebView2 runtime that ships with Windows.
+wry = "0.57"

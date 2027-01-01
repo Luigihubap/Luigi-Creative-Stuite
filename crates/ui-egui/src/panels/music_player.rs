@@ -15,12 +15,15 @@ pub(crate) fn version() -> u64 {
     0
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn show(_app: &mut LabsGraphicsApp, _ctx: &egui::Context, _area: egui::Rect) {}
+
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::{panel, version};
+pub(crate) use desktop::{panel, show, version};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
-    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
     use std::sync::{Mutex, MutexGuard, OnceLock};
     use std::time::Duration;
@@ -40,6 +43,10 @@ mod desktop {
         Volume(f32),
         Remove(usize),
         Clear,
+        /// Jump to a point of the track, from 0 to 1.
+        Seek(f32),
+        Shuffle,
+        Repeat,
     }
 
     #[derive(Clone)]
@@ -49,9 +56,23 @@ mod desktop {
         playing: bool,
         volume: f32,
         error: String,
+        position: Duration,
+        length: Duration,
+        shuffle: bool,
+        repeat: bool,
     }
 
-    static STATE: Mutex<State> = Mutex::new(State { tracks: Vec::new(), current: 0, playing: false, volume: 0.7, error: String::new() });
+    static STATE: Mutex<State> = Mutex::new(State {
+        tracks: Vec::new(),
+        current: 0,
+        playing: false,
+        volume: 0.7,
+        error: String::new(),
+        position: Duration::ZERO,
+        length: Duration::ZERO,
+        shuffle: false,
+        repeat: false,
+    });
     static VERSION: AtomicU64 = AtomicU64::new(0);
     static SENDER: OnceLock<Sender<Cmd>> = OnceLock::new();
 
@@ -111,6 +132,7 @@ mod desktop {
             let stream = self.stream.as_ref().ok_or("No sound device")?;
             let file = std::fs::File::open(&path).map_err(|e| e.to_string())?;
             let source = rodio::Decoder::try_from(file).map_err(|e| format!("Can't play this file: {e}"))?;
+            state().length = rodio::Source::total_duration(&source).unwrap_or_default();
             let sink = rodio::Sink::connect_new(stream.mixer());
             sink.set_volume(state().volume);
             sink.append(source);
@@ -122,8 +144,19 @@ mod desktop {
             let result = self.start(index);
             let mut s = state();
             s.current = index;
+            s.position = Duration::ZERO;
             s.playing = result.is_ok();
             s.error = result.err().unwrap_or_default();
+        }
+    }
+
+    /// The track after `current`: the next in the list, or another one at random with shuffle on.
+    fn following(current: usize, count: usize) -> usize {
+        if count > 1 && state().shuffle {
+            let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos() as usize);
+            (current + 1 + seed / 1000 % (count - 1)) % count
+        } else {
+            (current + 1) % count.max(1)
         }
     }
 
@@ -149,9 +182,13 @@ mod desktop {
                 None => {
                     if playing && player.sink.as_ref().is_some_and(rodio::Sink::empty) {
                         if count > 0 {
-                            player.play((current + 1) % count);
+                            let next = if state().repeat { current.min(count - 1) } else { following(current, count) };
+                            player.play(next);
                         }
                     } else {
+                        if let Some(sink) = &player.sink {
+                            state().position = sink.get_pos();
+                        }
                         continue;
                     }
                 }
@@ -186,9 +223,26 @@ mod desktop {
                     None if count > 0 => player.play(current.min(count - 1)),
                     None => {}
                 },
-                Some(Cmd::Next) if count > 0 => player.play((current + 1) % count),
+                Some(Cmd::Next) if count > 0 => player.play(following(current, count)),
                 Some(Cmd::Previous) if count > 0 => player.play((current + count - 1) % count),
                 Some(Cmd::Next | Cmd::Previous) => {}
+                Some(Cmd::Seek(to)) => {
+                    let length = state().length;
+                    if let Some(sink) = &player.sink {
+                        match sink.try_seek(length.mul_f32(to.clamp(0.0, 1.0))) {
+                            Ok(()) => state().position = sink.get_pos(),
+                            Err(e) => state().error = format!("Can't jump in this file: {e}"),
+                        }
+                    }
+                }
+                Some(Cmd::Shuffle) => {
+                    let mut s = state();
+                    s.shuffle = !s.shuffle;
+                }
+                Some(Cmd::Repeat) => {
+                    let mut s = state();
+                    s.repeat = !s.repeat;
+                }
                 Some(Cmd::Volume(v)) => {
                     state().volume = v;
                     if let Some(sink) = &player.sink {
@@ -239,27 +293,220 @@ mod desktop {
         });
     }
 
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    static SMALL: AtomicBool = AtomicBool::new(false);
+    static PLAYLIST: AtomicBool = AtomicBool::new(false);
+
+    const BLUE: egui::Color32 = egui::Color32::from_rgb(38, 132, 255);
+    const WIDTH: f32 = 244.0;
+
+    fn name(path: &std::path::Path) -> String {
+        path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    }
+
+    fn clock(time: Duration) -> String {
+        format!("{:02}:{:02}", time.as_secs() / 60, time.as_secs() % 60)
+    }
+
+    fn open_player() {
+        OPEN.store(true, Ordering::Relaxed);
+        SMALL.store(false, Ordering::Relaxed);
+    }
+
+    /// The docked tab only opens the player, which is a window of its own.
     pub(crate) fn panel(_app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
-        let _ = sender();
-        let s = state().clone();
-        let name = |p: &PathBuf| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        ui.label(egui::RichText::new(s.tracks.get(s.current).map_or_else(|| "No music yet".to_owned(), name)).strong());
+        if ui.button("♫ Open music player").clicked() {
+            open_player();
+            ui.ctx().request_repaint();
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Icon {
+        Play,
+        Pause,
+        Previous,
+        Next,
+        Shuffle,
+        Repeat,
+        List,
+        Minimize,
+        Restore,
+        Close,
+        Note,
+    }
+
+    /// A button with a drawn icon: the app's fonts have no media symbols.
+    fn icon(ui: &mut egui::Ui, kind: Icon, side: f32, on: bool, tip: &str) -> bool {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::click());
+        let response = response.on_hover_text(tip);
+        let painter = ui.painter();
+        let c = rect.center();
+        let r = side * 0.24;
+        let main = matches!(kind, Icon::Play | Icon::Pause) && side > 30.0;
+        if main {
+            painter.circle_filled(c, side / 2.0, BLUE);
+        } else if response.hovered() {
+            painter.rect_filled(rect, 5.0, egui::Color32::from_white_alpha(18));
+        }
+        let color = if main {
+            egui::Color32::WHITE
+        } else if on {
+            BLUE
+        } else {
+            ui.visuals().text_color()
+        };
+        let line = egui::Stroke::new(1.6, color);
+        let at = |x: f32, y: f32| c + egui::vec2(x * r, y * r);
+        let tri = |points: [(f32, f32); 3]| {
+            painter.add(egui::Shape::convex_polygon(points.iter().map(|p| at(p.0, p.1)).collect(), color, egui::Stroke::NONE));
+        };
+        let seg = |a: (f32, f32), b: (f32, f32)| {
+            painter.line_segment([at(a.0, a.1), at(b.0, b.1)], line);
+        };
+        match kind {
+            Icon::Play => tri([(-0.6, -1.0), (1.0, 0.0), (-0.6, 1.0)]),
+            Icon::Pause => {
+                seg((-0.45, -0.9), (-0.45, 0.9));
+                seg((0.45, -0.9), (0.45, 0.9));
+            }
+            Icon::Previous => {
+                tri([(0.9, -0.9), (-0.6, 0.0), (0.9, 0.9)]);
+                seg((-0.9, -0.9), (-0.9, 0.9));
+            }
+            Icon::Next => {
+                tri([(-0.9, -0.9), (0.6, 0.0), (-0.9, 0.9)]);
+                seg((0.9, -0.9), (0.9, 0.9));
+            }
+            Icon::Shuffle => {
+                seg((-1.0, -0.7), (1.0, 0.7));
+                seg((-1.0, 0.7), (1.0, -0.7));
+                tri([(1.4, -0.9), (0.6, -0.9), (1.0, -0.2)]);
+                tri([(1.4, 0.9), (0.6, 0.9), (1.0, 0.2)]);
+            }
+            Icon::Repeat => {
+                seg((-1.0, 0.1), (-1.0, -0.6));
+                seg((-1.0, -0.6), (0.8, -0.6));
+                seg((1.0, -0.1), (1.0, 0.6));
+                seg((1.0, 0.6), (-0.8, 0.6));
+                tri([(0.7, -1.1), (1.3, -0.6), (0.7, -0.1)]);
+                tri([(-0.7, 0.1), (-1.3, 0.6), (-0.7, 1.1)]);
+            }
+            Icon::List => {
+                for y in [-0.7, 0.0, 0.7] {
+                    seg((-0.9, y), (0.9, y));
+                }
+            }
+            Icon::Minimize => seg((-0.8, 0.0), (0.8, 0.0)),
+            Icon::Restore => {
+                seg((-0.8, 0.4), (0.0, -0.4));
+                seg((0.0, -0.4), (0.8, 0.4));
+            }
+            Icon::Close => {
+                seg((-0.7, -0.7), (0.7, 0.7));
+                seg((-0.7, 0.7), (0.7, -0.7));
+            }
+            Icon::Note => {
+                seg((-0.2, 0.7), (-0.2, -0.8));
+                seg((-0.2, -0.8), (0.9, -1.0));
+                seg((0.9, -1.0), (0.9, 0.5));
+                painter.circle_filled(at(-0.55, 0.7), r * 0.4, color);
+                painter.circle_filled(at(0.55, 0.5), r * 0.4, color);
+            }
+        }
+        response.clicked()
+    }
+
+    /// A thin rounded bar; returns the point clicked or dragged to, from 0 to 1.
+    fn bar(ui: &mut egui::Ui, width: f32, value: f32) -> Option<f32> {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 12.0), egui::Sense::click_and_drag());
+        let track = egui::Rect::from_center_size(rect.center(), egui::vec2(width, 4.0));
+        let mut filled = track;
+        filled.set_width(width * value.clamp(0.0, 1.0));
+        ui.painter().rect_filled(track, 2.0, egui::Color32::from_gray(85));
+        ui.painter().rect_filled(filled, 2.0, BLUE);
+        (response.clicked() || response.drag_stopped()).then(|| response.interact_pointer_pos().map(|p| (p.x - rect.left()) / width)).flatten()
+    }
+
+    fn player(ui: &mut egui::Ui, s: &State, small: bool) {
+        ui.set_width(WIDTH);
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        let title = s.tracks.get(s.current).map_or_else(|| "No music yet".to_owned(), |p| name(p));
+        let play = if s.playing { Icon::Pause } else { Icon::Play };
         ui.horizontal(|ui| {
-            if ui.button("⏮").on_hover_text("Previous").clicked() {
-                send(Cmd::Previous);
+            icon(ui, Icon::Note, 20.0, true, "Drag the player to move it");
+            ui.add_sized([WIDTH - 104.0, 20.0], egui::Label::new(if small { title.as_str() } else { "Luigi Music Player" }).truncate().selectable(false));
+            if small {
+                if icon(ui, play, 20.0, false, "Play / Pause") {
+                    send(Cmd::Toggle);
+                }
+            } else if icon(ui, Icon::List, 20.0, PLAYLIST.load(Ordering::Relaxed), "Playlist") {
+                PLAYLIST.fetch_xor(true, Ordering::Relaxed);
             }
-            if ui.button(if s.playing { "⏸" } else { "▶" }).on_hover_text("Play / Pause").clicked() {
-                send(Cmd::Toggle);
+            let (kind, tip) = if small { (Icon::Restore, "Show the whole player") } else { (Icon::Minimize, "Minimize") };
+            if icon(ui, kind, 20.0, false, tip) {
+                SMALL.store(!small, Ordering::Relaxed);
             }
-            if ui.button("⏭").on_hover_text("Next").clicked() {
-                send(Cmd::Next);
-            }
-            let mut volume = s.volume * 100.0;
-            if ui.add(egui::Slider::new(&mut volume, 0.0..=100.0).show_value(false).text("Volume")).changed() {
-                send(Cmd::Volume(volume / 100.0));
+            if icon(ui, Icon::Close, 20.0, false, "Close (music keeps playing)") {
+                OPEN.store(false, Ordering::Relaxed);
             }
         });
-        ui.horizontal_wrapped(|ui| {
+        if small {
+            return;
+        }
+        ui.horizontal(|ui| {
+            let (cover, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+            ui.painter().rect_filled(cover, 6.0, egui::Color32::from_gray(55));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(cover.shrink(4.0)), |ui| {
+                icon(ui, Icon::Note, 36.0, true, "");
+            });
+            ui.vertical(|ui| {
+                ui.set_width(WIDTH - 52.0);
+                ui.add(egui::Label::new(egui::RichText::new(&title).strong()).truncate());
+                let of =
+                    if s.tracks.is_empty() { "Open the playlist to add music".to_owned() } else { format!("Track {} of {}", s.current + 1, s.tracks.len()) };
+                ui.add(egui::Label::new(egui::RichText::new(of).small().weak()).truncate());
+            });
+        });
+        let done = if s.length.is_zero() { 0.0 } else { s.position.as_secs_f32() / s.length.as_secs_f32() };
+        if let Some(to) = bar(ui, WIDTH, done) {
+            send(Cmd::Seek(to));
+        }
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(clock(s.position)).small());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| ui.label(egui::RichText::new(clock(s.length)).small()));
+        });
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = (WIDTH - 4.0 * 28.0 - 36.0) / 4.0;
+            if icon(ui, Icon::Shuffle, 28.0, s.shuffle, "Shuffle") {
+                send(Cmd::Shuffle);
+            }
+            if icon(ui, Icon::Previous, 28.0, false, "Previous") {
+                send(Cmd::Previous);
+            }
+            if icon(ui, play, 36.0, false, "Play / Pause") {
+                send(Cmd::Toggle);
+            }
+            if icon(ui, Icon::Next, 28.0, false, "Next") {
+                send(Cmd::Next);
+            }
+            if icon(ui, Icon::Repeat, 28.0, s.repeat, "Repeat this track") {
+                send(Cmd::Repeat);
+            }
+        });
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Volume").small().weak());
+            if let Some(volume) = bar(ui, WIDTH - 56.0, s.volume) {
+                send(Cmd::Volume(volume.clamp(0.0, 1.0)));
+            }
+        });
+        if !s.error.is_empty() {
+            ui.add(egui::Label::new(egui::RichText::new(&s.error).color(egui::Color32::LIGHT_RED)).wrap());
+        }
+    }
+
+    fn playlist(ui: &mut egui::Ui, s: &State) {
+        ui.horizontal(|ui| {
             if ui.button("Add music…").clicked() {
                 pick(ui.ctx(), || rfd::FileDialog::new().add_filter("Audio", AUDIO).pick_files().map(Cmd::Add));
             }
@@ -273,20 +520,76 @@ mod desktop {
                 send(Cmd::Clear);
             }
         });
-        if !s.error.is_empty() {
-            ui.colored_label(egui::Color32::LIGHT_RED, &s.error);
-        }
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.separator();
+        egui::ScrollArea::vertical().max_height(260.0).min_scrolled_height(260.0).auto_shrink([false, false]).show(ui, |ui| {
+            if s.tracks.is_empty() {
+                ui.weak("Your playlist is empty.");
+            }
             for (i, track) in s.tracks.iter().enumerate() {
                 ui.horizontal(|ui| {
-                    if ui.small_button("✖").on_hover_text("Remove").clicked() {
+                    if icon(ui, Icon::Close, 18.0, false, "Remove") {
                         send(Cmd::Remove(i));
                     }
-                    if ui.selectable_label(i == s.current, name(track)).clicked() {
+                    ui.spacing_mut().button_padding.y = 2.0;
+                    if ui.add(egui::Button::selectable(i == s.current, name(track)).truncate()).clicked() {
                         send(Cmd::Play(i));
                     }
                 });
             }
         });
+        ui.separator();
+        ui.vertical_centered(|ui| {
+            if ui.add_sized([90.0, 26.0], egui::Button::new("OK")).clicked() {
+                PLAYLIST.store(false, Ordering::Relaxed);
+            }
+        });
+    }
+
+    /// The floating player and its playlist, kept inside `area`.
+    pub(crate) fn show(_app: &mut LabsGraphicsApp, ctx: &egui::Context, area: egui::Rect) {
+        egui::Area::new(egui::Id::new("luigi-music-launcher"))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 112.0, -44.0))
+            .show(ctx, |ui| {
+                let text = egui::RichText::new("♫ Music").strong().color(egui::Color32::WHITE);
+                if ui.add(egui::Button::new(text).fill(BLUE).corner_radius(16.0).min_size(egui::vec2(0.0, 32.0))).clicked() {
+                    if OPEN.load(Ordering::Relaxed) {
+                        OPEN.store(false, Ordering::Relaxed);
+                    } else {
+                        open_player();
+                    }
+                }
+            });
+        if !OPEN.load(Ordering::Relaxed) {
+            return;
+        }
+        let _ = sender();
+        let s = state().clone();
+        let small = SMALL.load(Ordering::Relaxed);
+        egui::Window::new("Luigi Music Player")
+            .id(egui::Id::new("luigi-music-player"))
+            .title_bar(false)
+            .resizable(false)
+            .default_pos(egui::pos2(area.right() - 300.0, area.bottom() - 300.0))
+            .constrain_to(area)
+            .show(ctx, |ui| player(ui, &s, small));
+        if PLAYLIST.load(Ordering::Relaxed) {
+            let mut open = true;
+            egui::Window::new("Playlist")
+                .id(egui::Id::new("luigi-music-playlist"))
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(false)
+                .default_width(420.0)
+                .pivot(egui::Align2::CENTER_CENTER)
+                .default_pos(area.center())
+                .constrain_to(area)
+                .show(ctx, |ui| playlist(ui, &s));
+            if !open {
+                PLAYLIST.store(false, Ordering::Relaxed);
+            }
+        }
+        if s.playing {
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
     }
 }
