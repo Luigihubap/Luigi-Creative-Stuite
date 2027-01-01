@@ -1,80 +1,266 @@
-//! The official WhatsApp Web in a browser view inside the app window (Windows, WebView2). The app only shows the
-//! page: it does not read chats, run scripts in it or send anything. The sign-in is kept in the app's settings folder.
+//! The Luigi browser: up to five WebView2 tabs in a movable, resizable window (Windows). Pages are only shown;
+//! the app does not read them. Sign-ins are kept in the app's settings folder.
 
 use std::cell::RefCell;
+use std::net::{TcpStream, ToSocketAddrs};
+use std::rc::Rc;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use wry::dpi::{PhysicalPosition, PhysicalSize};
-use wry::{WebContext, WebView, WebViewBuilder};
+use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
-const ADDRESS: &str = "https://web.whatsapp.com";
+const HOME: &str = "https://www.google.com";
+const TABS: usize = 5;
+const TIPS: [&str; 4] = [
+    "Downloaded pictures appear below, ready to import into your workspace.",
+    "Use Auto Knife Portrait for a quick painterly start.",
+    "Music keeps playing while you paint. Open it with the Music button.",
+    "Send tools makes watermarked preview copies for your customers.",
+];
 
-struct Browser {
-    view: WebView,
-    // The view uses the context, so it is kept as long as the view.
-    _context: WebContext,
+struct Tab {
+    address: String,
+    title: Rc<RefCell<String>>,
+    view: Option<WebView>,
     bounds: [i32; 4],
-    visible: bool,
+}
+
+impl Tab {
+    fn new(address: &str) -> Self {
+        Self { address: address.to_owned(), title: Rc::default(), view: None, bounds: [0; 4] }
+    }
+
+    fn go(&mut self, address: String) {
+        if let Some(view) = &self.view {
+            let _ = view.load_url(&address);
+        }
+        self.address = address;
+    }
+}
+
+#[derive(Default)]
+struct Browser {
+    // Dropped after the tabs that use it (fields drop in order).
+    tabs: Vec<Tab>,
+    context: Option<WebContext>,
+    active: usize,
+    typed: String,
+    editing: bool,
+    error: String,
 }
 
 thread_local! {
-    // A browser view belongs to the thread of its window.
-    static BROWSER: RefCell<Option<Result<Browser, String>>> = const { RefCell::new(None) };
+    static BROWSER: RefCell<Browser> = RefCell::default();
+    static WANTED: Rc<RefCell<Vec<String>>> = Rc::default();
 }
 
-fn rect([x, y, w, h]: [i32; 4]) -> wry::Rect {
-    wry::Rect { position: PhysicalPosition::new(x, y).into(), size: PhysicalSize::new(w.max(1), h.max(1)).into() }
+static ONLINE: AtomicBool = AtomicBool::new(true);
+static SHOWING: AtomicBool = AtomicBool::new(false);
+
+/// Checks the connection off the UI thread while the browser is open.
+fn watch_network(ctx: &egui::Context) {
+    static START: Once = Once::new();
+    let ctx = ctx.clone();
+    START.call_once(move || {
+        std::thread::spawn(move || {
+            loop {
+                if SHOWING.load(Ordering::Relaxed) {
+                    let online = ["www.msftconnecttest.com:80", "www.google.com:443"].iter().any(|host| {
+                        host.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok())
+                    });
+                    if ONLINE.swap(online, Ordering::Relaxed) != online {
+                        ctx.request_repaint();
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(3));
+            }
+        });
+    });
 }
 
-fn create(frame: &eframe::Frame, bounds: [i32; 4]) -> Result<Browser, String> {
-    let folder = dirs::config_dir().map(|d| d.join("LuigiCreativeStudio").join("whatsapp-web"));
-    let mut context = WebContext::new(folder);
-    let view =
-        WebViewBuilder::new_with_web_context(&mut context).with_url(ADDRESS).with_bounds(rect(bounds)).build_as_child(frame).map_err(|e| e.to_string())?;
-    Ok(Browser { view, _context: context, bounds, visible: true })
+fn address_of(typed: &str) -> String {
+    let t = typed.trim();
+    if t.starts_with("http://") || t.starts_with("https://") {
+        t.to_owned()
+    } else if t.contains('.') && !t.contains(' ') {
+        format!("https://{t}")
+    } else {
+        let q: String = t.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
+        format!("{HOME}/search?q={q}")
+    }
 }
 
-/// Shows the page in `area` (points), creating the view the first time.
-pub(super) fn show(ctx: &egui::Context, frame: &eframe::Frame, area: egui::Rect) -> Result<(), String> {
+/// A drawn back (0), forward (1) or refresh (2) button, so no font symbol is needed.
+fn nav(ui: &mut egui::Ui, kind: u8) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+    let p = ui.painter();
+    if response.hovered() {
+        p.rect_filled(rect, 4.0, egui::Color32::from_white_alpha(18));
+    }
+    let line = egui::Stroke::new(1.5, ui.visuals().text_color());
+    let at = |x: f32, y: f32| rect.center() + egui::vec2(x, y);
+    if kind == 2 {
+        let arc: Vec<_> = (1..=10).map(|i| i as f32 * 0.55).map(|a| at(6.0 * a.cos(), 6.0 * a.sin())).collect();
+        p.add(egui::Shape::line(arc, line));
+        p.line_segment([at(6.0, 0.0), at(6.0, -6.0)], line);
+    } else {
+        let d = if kind == 0 { -1.0 } else { 1.0 };
+        p.line_segment([at(-6.0, 0.0), at(6.0, 0.0)], line);
+        p.line_segment([at(6.0 * d, 0.0), at(d, -5.0)], line);
+        p.line_segment([at(6.0 * d, 0.0), at(d, 5.0)], line);
+    }
+    response.clicked()
+}
+
+/// Tabs and the address bar; returns the room left for the page.
+pub(super) fn toolbar(ui: &mut egui::Ui) -> egui::Rect {
+    BROWSER.with_borrow_mut(|b| {
+        if b.tabs.is_empty() {
+            b.tabs.push(Tab::new(HOME));
+        }
+        for url in WANTED.with(|w| w.take()) {
+            if b.tabs.len() < TABS {
+                b.tabs.push(Tab::new(&url));
+                b.active = b.tabs.len() - 1;
+            } else {
+                b.tabs[b.active].go(url);
+            }
+        }
+        let mut close = None;
+        ui.horizontal_wrapped(|ui| {
+            for (i, tab) in b.tabs.iter().enumerate() {
+                let title = tab.title.borrow();
+                let short: String = if title.is_empty() { "New tab".into() } else { title.chars().take(14).collect() };
+                if ui.selectable_label(i == b.active, short).clicked() {
+                    b.active = i;
+                    b.editing = false;
+                }
+                if ui.small_button("×").clicked() {
+                    close = Some(i);
+                }
+            }
+            if ui.add_enabled(b.tabs.len() < TABS, egui::Button::new("+")).clicked() {
+                b.tabs.push(Tab::new(HOME));
+                b.active = b.tabs.len() - 1;
+            }
+        });
+        if let Some(i) = close {
+            b.tabs.remove(i);
+            if b.tabs.is_empty() {
+                b.tabs.push(Tab::new(HOME));
+            }
+            if i < b.active {
+                b.active -= 1;
+            }
+            b.active = b.active.min(b.tabs.len() - 1);
+        }
+        let tab = &mut b.tabs[b.active];
+        ui.horizontal(|ui| {
+            let script = |s: &str| {
+                if let Some(view) = &tab.view {
+                    let _ = view.evaluate_script(s);
+                }
+            };
+            if nav(ui, 0) {
+                script("history.back()");
+            }
+            if nav(ui, 1) {
+                script("history.forward()");
+            }
+            if nav(ui, 2) {
+                script("location.reload()");
+            }
+            if !b.editing {
+                b.typed = tab.view.as_ref().and_then(|v| v.url().ok()).unwrap_or_else(|| tab.address.clone());
+            }
+            let field = ui.add(egui::TextEdit::singleline(&mut b.typed).hint_text("Search or type an address").desired_width(ui.available_width()));
+            if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !b.typed.trim().is_empty() {
+                tab.go(address_of(&b.typed));
+            }
+            b.editing = field.has_focus();
+        });
+        if !b.error.is_empty() {
+            ui.label(&b.error);
+        }
+    });
+    ui.available_rect_before_wrap()
+}
+
+fn offline(ui: &egui::Ui, area: egui::Rect) {
+    let t = ui.input(|i| i.time) as f32;
+    let p = ui.painter_at(area);
+    let c = area.center() - egui::vec2(0.0, 40.0);
+    let blue = egui::Color32::from_rgb(38, 132, 255);
+    for i in 0..10 {
+        let a = t * 1.5 + i as f32 * 0.628;
+        p.circle_filled(c + 38.0 * egui::vec2(a.cos(), a.sin()), 2.0 + i as f32 * 0.35, blue.gamma_multiply(0.15 + i as f32 * 0.085));
+    }
+    let text = |y: f32, s: &str, size: f32, color: egui::Color32| {
+        let galley = p.layout(s.to_owned(), egui::FontId::proportional(size), color, (area.width() - 32.0).max(80.0));
+        p.galley(egui::pos2(area.center().x - galley.size().x / 2.0, c.y + y), galley, color);
+    };
+    text(62.0, "Luigi Creative Studio", 19.0, ui.visuals().strong_text_color());
+    text(92.0, "You’re offline. Browsing returns by itself.", 13.0, ui.visuals().text_color());
+    text(122.0, TIPS[(t / 6.0) as usize % TIPS.len()], 12.0, ui.visuals().weak_text_color());
+    ui.ctx().request_repaint_after(Duration::from_millis(50));
+}
+
+/// Shows the active tab in `area` (points). `covered` hides it while something of the app lies over it.
+pub(super) fn show(ui: &egui::Ui, frame: &eframe::Frame, area: egui::Rect, covered: bool) {
+    let ctx = ui.ctx().clone();
+    SHOWING.store(true, Ordering::Relaxed);
+    watch_network(&ctx);
+    let online = ONLINE.load(Ordering::Relaxed);
+    if !online {
+        offline(ui, area);
+    }
     let scale = ctx.pixels_per_point();
     let px = |v: f32| (v * scale).round() as i32;
-    let bounds = [px(area.left()), px(area.top()), px(area.width()), px(area.height())];
-    // A click in the app takes the keyboard back from the page, so that shortcuts work again.
-    let clicked = ctx.input(|i| i.pointer.any_pressed());
-    BROWSER.with_borrow_mut(|slot| {
-        let browser = slot.get_or_insert_with(|| create(frame, bounds)).as_mut().map_err(|e| e.clone())?;
-        if browser.bounds != bounds {
-            browser.view.set_bounds(rect(bounds)).map_err(|e| e.to_string())?;
-            browser.bounds = bounds;
-        }
-        if !browser.visible {
-            browser.view.set_visible(true).map_err(|e| e.to_string())?;
-            browser.visible = true;
-        }
-        if clicked {
-            let _ = browser.view.focus_parent();
-        }
-        Ok(())
-    })
-}
-
-/// Hides the page; it stays signed in and connected.
-pub(super) fn hide() {
-    BROWSER.with_borrow_mut(|slot| {
-        if let Some(Ok(browser)) = slot
-            && browser.visible
-        {
-            let _ = browser.view.set_visible(false);
-            browser.visible = false;
+    let bounds = [px(area.left()), px(area.top()), px(area.width()).max(1), px(area.height()).max(1)];
+    let rect = wry::Rect { position: PhysicalPosition::new(bounds[0], bounds[1]).into(), size: PhysicalSize::new(bounds[2], bounds[3]).into() };
+    BROWSER.with_borrow_mut(|b| {
+        let folder = dirs::config_dir().map(|d| d.join("LuigiCreativeStudio").join("whatsapp-web"));
+        let context = b.context.get_or_insert_with(|| WebContext::new(folder));
+        for (i, tab) in b.tabs.iter_mut().enumerate() {
+            let visible = i == b.active && online && !covered;
+            if visible && tab.view.is_none() && b.error.is_empty() {
+                let title = tab.title.clone();
+                let wanted = WANTED.with(Rc::clone);
+                let made = WebViewBuilder::new_with_web_context(context)
+                    .with_url(&tab.address)
+                    .with_bounds(rect)
+                    .with_document_title_changed_handler(move |t| *title.borrow_mut() = t)
+                    .with_new_window_req_handler(move |url, _| {
+                        wanted.borrow_mut().push(url);
+                        NewWindowResponse::Deny
+                    })
+                    .build_as_child(frame);
+                match made {
+                    Ok(view) => tab.view = Some(view),
+                    Err(e) => b.error = format!("The browser could not start: {e}"),
+                }
+            }
+            if let Some(view) = &tab.view {
+                if visible && tab.bounds != bounds && view.set_bounds(rect).is_ok() {
+                    tab.bounds = bounds;
+                }
+                let _ = view.set_visible(visible);
+                // A click in the app takes the keyboard back from the page.
+                if ctx.input(|i| i.pointer.any_pressed()) {
+                    let _ = view.focus_parent();
+                }
+            }
         }
     });
 }
 
-pub(super) fn reload() {
-    BROWSER.with_borrow_mut(|slot| match slot {
-        Some(Ok(browser)) => {
-            let _ = browser.view.load_url(ADDRESS);
+pub(super) fn hide() {
+    SHOWING.store(false, Ordering::Relaxed);
+    BROWSER.with_borrow(|b| {
+        for view in b.tabs.iter().filter_map(|t| t.view.as_ref()) {
+            let _ = view.set_visible(false);
         }
-        // Creating it failed: try again.
-        _ => *slot = None,
     });
 }

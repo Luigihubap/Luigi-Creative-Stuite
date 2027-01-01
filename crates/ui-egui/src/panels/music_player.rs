@@ -548,10 +548,10 @@ mod desktop {
     /// The floating player and its playlist, kept inside `area`.
     pub(crate) fn show(_app: &mut LabsGraphicsApp, ctx: &egui::Context, area: egui::Rect) {
         egui::Area::new(egui::Id::new("luigi-music-launcher"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 112.0, -44.0))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 112.0, -2.0))
             .show(ctx, |ui| {
                 let text = egui::RichText::new("♫ Music").strong().color(egui::Color32::WHITE);
-                if ui.add(egui::Button::new(text).fill(BLUE).corner_radius(16.0).min_size(egui::vec2(0.0, 32.0))).clicked() {
+                if ui.add(egui::Button::new(text).fill(BLUE).corner_radius(10.0).min_size(egui::vec2(0.0, 22.0))).clicked() {
                     if OPEN.load(Ordering::Relaxed) {
                         OPEN.store(false, Ordering::Relaxed);
                     } else {

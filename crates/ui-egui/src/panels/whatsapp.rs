@@ -60,6 +60,8 @@ mod desktop {
         open: bool,
         /// Whether the WhatsApp Web side panel shows.
         web: bool,
+        /// Whether the browser floats instead of being docked at the right.
+        float: bool,
         phone: String,
         message: String,
         watch: bool,
@@ -88,6 +90,7 @@ mod desktop {
             Self {
                 open: false,
                 web: false,
+                float: false,
                 phone: String::new(),
                 message: String::new(),
                 watch: false,
@@ -461,74 +464,126 @@ mod desktop {
         let ctx = ui.ctx().clone();
         let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
         let mut hub = lock.lock().unwrap_or_else(|e| e.into_inner());
-        let mut area = ctx.content_rect();
+        let area = ctx.content_rect();
         if !hub.web {
             super::web::hide();
             return area;
         }
-        let shown = egui::Panel::right("luigi-whatsapp-web").resizable(true).default_size(420.0).size_range(340.0..=700.0).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.strong("WhatsApp");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Close").clicked() {
-                        hub.web = false;
-                    }
-                    if ui.button("Send tools").on_hover_text("Preview copies, watermark and final export").clicked() {
-                        hub.open = !hub.open;
-                    }
-                    if ui.button("Reload").clicked() {
-                        super::web::reload();
-                    }
-                });
-            });
-            let mut done = None;
-            for (i, path) in hub.found.iter().enumerate().rev().take(3) {
-                ui.group(|ui| {
-                    ui.add(egui::Label::new(format!("Downloaded: {}", file_name(path))).truncate());
-                    ui.horizontal(|ui| {
-                        if ui.button("Add to workspace").clicked() {
-                            let add = if app.session.active().is_some() { Picked::Place(path.clone()) } else { Picked::Open(path.clone()) };
-                            done = Some((i, Some(add)));
-                        }
-                        if ui.button("Open alone").clicked() {
-                            done = Some((i, Some(Picked::Open(path.clone()))));
-                        }
-                        if ui.button("Ignore").clicked() {
-                            done = Some((i, None));
-                        }
-                    });
-                });
+        if hub.float {
+            let mut open = true;
+            egui::Window::new("Browser")
+                .id(egui::Id::new("luigi-browser"))
+                .open(&mut open)
+                .collapsible(false)
+                .resizable(true)
+                .default_pos(egui::pos2(area.right() - 500.0, 90.0))
+                .default_size([420.0, 560.0])
+                .min_width(320.0)
+                .min_height(300.0)
+                .constrain_to(area)
+                .show(&ctx, |ui| browser(app, ui, frame, &mut hub));
+            hub.web &= open;
+            if !hub.web {
+                super::web::hide();
             }
-            if let Some((i, action)) = done {
-                hub.found.remove(i);
-                if let Some(action) = action {
-                    let _ = hub.tx.send(action);
-                    ui.ctx().request_repaint();
-                }
-            }
-            if !hub.status.is_empty() {
-                ui.label(&hub.status);
-            }
-            let (rect, _) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
-            rect
+            return area;
+        }
+        // Docked at the right edge: the workspace is laid out beside it, so it covers nothing.
+        let shown = egui::Panel::right("luigi-browser-dock").resizable(true).default_size(400.0).size_range(320.0..=900.0).show(ui, |ui| {
+            browser(app, ui, frame, &mut hub);
         });
-        area.max.x = shown.response.rect.left();
-        // The browser would cover a dialog or menu that reaches into its room, so it steps aside for them.
-        let rect = shown.inner;
+        if !hub.web {
+            super::web::hide();
+        }
+        let mut left = area;
+        left.max.x = shown.response.rect.left();
+        left
+    }
+
+    /// The browser's contents, the same docked or floating.
+    #[cfg(windows)]
+    fn browser(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, frame: &eframe::Frame, hub: &mut Hub) {
+        let ctx = ui.ctx().clone();
+        ui.horizontal(|ui| {
+            ui.strong("Browser");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui.small_button("Close").clicked() {
+                    hub.web = false;
+                }
+                if ui.small_button(if hub.float { "Dock right" } else { "Float" }).clicked() {
+                    hub.float = !hub.float;
+                }
+                if ui.small_button("Send tools").clicked() {
+                    hub.open = !hub.open;
+                }
+            });
+        });
+        let mut page = super::web::toolbar(ui);
+        // Downloads and the import button keep their room at the bottom.
+        let strip = 52.0 + 64.0 * hub.found.len().min(2) as f32;
+        page.max.y = (page.max.y - strip).max(page.min.y + 80.0);
+        ui.allocate_rect(page, egui::Sense::hover());
         let covered = app.dialog_open()
             || ctx.memory(|m| {
+                let above = ["luigi-music-player", "luigi-music-playlist", "luigi-send-tools"].map(egui::Id::new);
                 m.areas()
                     .visible_layer_ids()
                     .iter()
-                    .filter(|layer| matches!(layer.order, egui::Order::Foreground | egui::Order::Tooltip))
-                    .any(|layer| m.area_rect(layer.id).is_some_and(|r| r.intersects(rect.shrink(1.0))))
+                    .filter(|l| matches!(l.order, egui::Order::Foreground | egui::Order::Tooltip) || above.contains(&l.id))
+                    .any(|l| m.area_rect(l.id).is_some_and(|r| r.intersects(page.shrink(1.0))))
             });
-        if !hub.web || covered {
-            super::web::hide();
-        } else if let Err(e) = super::web::show(&ctx, frame, rect) {
-            hub.status = format!("WhatsApp could not open inside the app: {e}");
+        super::web::show(ui, frame, page, covered);
+        let mut done = None;
+        for (i, path) in hub.found.iter().enumerate().rev().take(2) {
+            ui.group(|ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(egui::RichText::new(file_name(path)).strong()).truncate());
+                ui.horizontal(|ui| {
+                    if ui.small_button("Import").clicked() {
+                        done = Some((i, true));
+                    }
+                    if ui.small_button("Ignore").clicked() {
+                        done = Some((i, false));
+                    }
+                });
+            });
         }
-        area
+        let has_document = app.session.active().is_some();
+        let add = move |path: PathBuf| if has_document { Picked::Place(path) } else { Picked::Open(path) };
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            let text = egui::RichText::new("Import to Workspace").strong().color(egui::Color32::WHITE);
+            let width = ui.available_width() - 104.0;
+            if ui.add_sized([width, 34.0], egui::Button::new(text).fill(egui::Color32::from_rgb(38, 132, 255))).clicked() {
+                // The newest download, or one you choose.
+                if hub.found.is_empty() {
+                    hub.pick(&ctx, move || {
+                        let mut dialog = rfd::FileDialog::new().add_filter("Images", IMAGES);
+                        if let Some(dir) = dirs::download_dir() {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        dialog.pick_file().map(add)
+                    });
+                } else {
+                    done = Some((hub.found.len() - 1, true));
+                }
+            }
+            if ui.add_sized([96.0, 34.0], egui::Button::new("Downloads")).clicked()
+                && let Some(dir) = dirs::download_dir()
+            {
+                let _ = open::that_detached(dir);
+            }
+        });
+        if !hub.status.is_empty() {
+            ui.add(egui::Label::new(&hub.status).truncate());
+        }
+        if let Some((i, import)) = done {
+            let path = hub.found.remove(i);
+            if import {
+                let _ = hub.tx.send(add(path));
+                ctx.request_repaint();
+            }
+        }
     }
 
     #[cfg(not(windows))]
@@ -546,11 +601,11 @@ mod desktop {
         take_picked(app, ctx, &mut hub);
 
         egui::Area::new(egui::Id::new("luigi-whatsapp-launcher"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 12.0, -44.0))
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 12.0, -2.0))
             .show(ctx, |ui| {
-                let label = if hub.found.is_empty() { "WhatsApp".to_owned() } else { format!("WhatsApp ({} new)", hub.found.len()) };
+                let label = if hub.found.is_empty() { "Browser".to_owned() } else { format!("Browser ({} new)", hub.found.len()) };
                 let text = egui::RichText::new(label).strong().color(egui::Color32::WHITE);
-                if ui.add(egui::Button::new(text).fill(GREEN).corner_radius(16.0).min_size(egui::vec2(0.0, 32.0))).clicked() {
+                if ui.add(egui::Button::new(text).fill(GREEN).corner_radius(10.0).min_size(egui::vec2(0.0, 22.0))).clicked() {
                     if cfg!(windows) {
                         hub.web = !hub.web;
                         #[cfg(windows)]
@@ -566,7 +621,8 @@ mod desktop {
 
         let mut open = hub.open;
         // A window: drag its title to move it, its edges to resize it, the arrow to collapse it.
-        egui::Window::new("WhatsApp Business")
+        egui::Window::new("Send tools")
+            .id(egui::Id::new("luigi-send-tools"))
             .open(&mut open)
             .resizable(true)
             .collapsible(true)
