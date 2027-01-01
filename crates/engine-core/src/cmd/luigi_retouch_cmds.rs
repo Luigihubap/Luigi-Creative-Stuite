@@ -17,13 +17,13 @@ const CMD: &str = "layer.luigiRetouch";
 pub const STEPS: [(&str, &str, f32); 13] = [
     ("heal", "Heal Blemishes", 100.0),
     ("dust", "Dust", 100.0),
-    ("fabric", "Fabric", 50.0),
-    ("backdrop", "Clean Backdrop", 80.0),
-    ("smooth", "Smooth Skin", 60.0),
-    ("tone", "Even Skin Tone", 50.0),
-    ("dodgeBurn", "Dodge & Burn", 45.0),
-    ("volumes", "Portrait Volumes", 35.0),
-    ("matte", "Mattify Shine", 40.0),
+    ("fabric", "Fabric", 0.0),
+    ("backdrop", "Clean Backdrop", 50.0),
+    ("smooth", "Smooth Skin", 85.0),
+    ("tone", "Even Skin Tone", 60.0),
+    ("dodgeBurn", "Dodge & Burn", 25.0),
+    ("volumes", "Portrait Volumes", 0.0),
+    ("matte", "Mattify Shine", 55.0),
     ("vessels", "Eye Vessels", 70.0),
     ("eyes", "Eye Brilliance", 55.0),
     ("teeth", "Whiten Teeth", 50.0),
@@ -157,22 +157,20 @@ fn step(key: &str, img: &Img, cur: &[Px], skin: &[f32], found: &[Face], unit: f3
             let [cr, cg, cb] = [0, 1, 2].map(|c| img.blur_within(&channel(c), &clean, r(30.0)));
             (0..cur.len()).map(|i| [cr[i], cg[i], cb[i], grown[i] * skin[i]]).collect()
         }
+        // Frequency separation: the band between pore texture and face shading holds bumps, spots and blotches.
+        // It is taken out within the skin, strong edges (nostrils, lids, jaw) excepted; pores stay.
         "smooth" => {
-            // An edge-preserving blur, then some of the finest texture back so skin stays skin.
-            let rad = r(55.0);
-            let mean = img.blur(&y, rad);
-            let sq: Vec<f32> = y.iter().map(|v| v * v).collect();
-            let sq = img.blur(&sq, rad);
-            let keep: Vec<f32> = (0..cur.len()).map(|i| { let var = (sq[i] - mean[i] * mean[i]).max(0.0); var / (var + 0.0018) }).collect();
-            let fine = img.blur(&y, r(400.0));
-            let base = [0, 1, 2].map(|c| img.blur_within(&channel(c), skin, rad));
+            let (fine_r, mid_r) = (r(220.0), r(16.0));
+            let fine = [0, 1, 2].map(|c| img.blur_within(&channel(c), skin, fine_r));
+            let mid = [0, 1, 2].map(|c| img.blur_within(&channel(c), skin, mid_r));
+            let band: Vec<f32> = (0..cur.len()).map(|i| (0..3).map(|c| (fine[c][i] - mid[c][i]).abs()).sum::<f32>() / 3.0).collect();
+            let edge = img.blur(&band, r(60.0));
             (0..cur.len())
                 .map(|i| {
-                    let tex = (y[i] - fine[i]) * 0.5;
+                    let k = 1.0 - ramp(edge[i], 0.05, 0.11);
                     let mut out = [0.0, 0.0, 0.0, skin[i]];
                     for c in 0..3 {
-                        let smooth = base[c][i] + (cur[i][c] - base[c][i]) * keep[i];
-                        out[c] = (smooth + tex * (1.0 - keep[i])).clamp(0.0, 1.0);
+                        out[c] = (cur[i][c] - (fine[c][i] - mid[c][i]) * k).clamp(0.0, 1.0);
                     }
                     out
                 })
@@ -291,11 +289,13 @@ fn enabled(s: &Session) -> std::result::Result<(), String> {
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     let id = pixel_layer(s, p)?;
     // No strengths given means Auto Retouch.
-    let auto = STEPS.iter().all(|(key, ..)| p.get(*key).is_none());
+    // Live preview: every step gets a layer, even at strength 0, so sliders only have to change opacities.
+    let live = p.get("live").and_then(Value::as_bool).unwrap_or(false);
+    let auto = !live && STEPS.iter().all(|(key, ..)| p.get(*key).is_none());
     let wanted: Vec<(&'static str, &'static str, f32)> = STEPS
         .iter()
         .map(|&(key, name, default)| (key, name, p.get(key).and_then(Value::as_f64).map_or(if auto { default } else { 0.0 }, |v| v as f32)))
-        .filter(|(.., strength)| *strength > 0.0)
+        .filter(|(.., strength)| live || *strength > 0.0)
         .collect();
     if wanted.is_empty() {
         return Err(EngineError::Other("turn on at least one retouching step".into()));
@@ -348,8 +348,10 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
                     continue;
                 }
                 // The next step works on what is visible after this one.
+                // In a preview later steps build on the Auto strengths, whatever the sliders say.
+                let built_on = if live { STEPS.iter().find(|s| s.0 == *key).map_or(0.0, |s| s.2 / 100.0) } else { layer.opacity };
                 for (c, o) in cur.iter_mut().zip(&out) {
-                    let a = o[3] * layer.opacity;
+                    let a = o[3] * built_on;
                     for k in 0..3 {
                         c[k] += (o[k] - c[k]) * a;
                     }
@@ -374,7 +376,7 @@ pub fn specs() -> Vec<CommandSpec> {
         label: "Luigi Retouching",
         menu: &[],
         shortcut: None,
-        params: r##"{"layer":id?,"heal":0..100,"dust":0..100,"fabric":0..100,"backdrop":0..100,"smooth":0..100,"tone":0..100,"dodgeBurn":0..100,"volumes":0..100,"matte":0..100,"vessels":0..100,"eyes":0..100,"teeth":0..100,"skinMask":0..100} → {layers,skipped,faces} (no strengths = Auto Retouch; one layer per step in a group)"##,
+        params: r##"{"layer":id?,"heal":0..100,"dust":0..100,"fabric":0..100,"backdrop":0..100,"smooth":0..100,"tone":0..100,"dodgeBurn":0..100,"volumes":0..100,"matte":0..100,"vessels":0..100,"eyes":0..100,"teeth":0..100,"skinMask":0..100,"live":bool?} → {layers,skipped,faces} (no strengths = Auto Retouch; one layer per step in a group)"##,
         enabled,
         run,
         journal: true,

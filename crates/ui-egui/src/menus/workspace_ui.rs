@@ -137,7 +137,7 @@ pub fn load(app: &mut LabsGraphicsApp) {
 /// Properties and Layers on the right). A layout remembered from an older build, which still shows the plain Graphics
 /// arrangement under the Luigi Art name, is replaced by the built-in Luigi layout once. A layout that already
 /// shows any of the three left panels is the person's own and stays.
-fn refresh_luigi_layout(app: &mut LabsGraphicsApp) {
+fn add_missing_tabs(app: &mut LabsGraphicsApp) {
     // Saved layouts from before these tabs get each one beside its neighbour.
     let tabs = match app.workspaces.set.current.as_str() {
         "pixelArt" => Some([("luigiRetouch", "layers"), ("luigiBrowser", "colorWheel")]),
@@ -159,6 +159,10 @@ fn refresh_luigi_layout(app: &mut LabsGraphicsApp) {
             }
         }
     }
+}
+
+fn refresh_luigi_layout(app: &mut LabsGraphicsApp) {
+    add_missing_tabs(app);
     if app.workspaces.set.current != "pixelArt" {
         return;
     }
@@ -260,6 +264,7 @@ fn restore_extras(app: &mut LabsGraphicsApp, id: &str) {
 pub fn select(app: &mut LabsGraphicsApp, id: &str) -> Result<(), String> {
     app.workspaces.set.select(id, std::sync::Arc::make_mut(&mut app.ui.docking)).map_err(refused)?;
     restore_extras(app, id);
+    add_missing_tabs(app);
     crate::dock::persist(app);
     store(app);
     Ok(())

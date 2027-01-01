@@ -36,6 +36,41 @@ section{border:1px solid #3c3e44;border-radius:8px;padding:10px;text-align:left}
 <a href="https://duckduckgo.com/?q=reference+photos+for+painting&iax=images&ia=images">Image Resources</a>
 </div></section>"#;
 const TABS: usize = 5;
+/// "Chat only" for WhatsApp Web: hides what stands before the open chat (icon strip and chat list).
+/// It only hides parts of the real page; if WhatsApp changes its layout, turn it off.
+const CHAT_ONLY: &str = r#"
+if (!window.__luigiTimer) {
+  const apply = () => {
+    document.querySelectorAll('[data-luigi-hide],[data-luigi-fill]').forEach(e => {
+      e.removeAttribute('data-luigi-hide'); e.removeAttribute('data-luigi-fill');
+    });
+    const main = document.querySelector('#main'), side = document.querySelector('#side');
+    if (!window.__luigiChatOnly || !main || !side) return;
+    if (!document.getElementById('luigi-chat-only')) {
+      const style = document.createElement('style');
+      style.id = 'luigi-chat-only';
+      style.textContent = '[data-luigi-hide]{display:none!important}[data-luigi-fill]{flex:1 1 100%!important;width:100%!important;max-width:100%!important;min-width:0!important}';
+      document.head.appendChild(style);
+    }
+    for (let e = main; e && e !== document.body; e = e.parentElement) {
+      e.setAttribute('data-luigi-fill', '');
+      for (let p = e.previousElementSibling; p; p = p.previousElementSibling) {
+        if (p.contains(side) || p.tagName === 'HEADER') p.setAttribute('data-luigi-hide', '');
+      }
+    }
+  };
+  window.__luigiApply = apply;
+  window.__luigiTimer = setInterval(apply, 1000);
+}
+window.__luigiApply();
+"#;
+/// Sent by tabs in mobile mode, so sites serve their phone layouts.
+const MOBILE_AGENT: &str = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36";
+
+/// WhatsApp Web turns phones away, so it always gets the desktop page.
+fn needs_desktop(address: &str) -> bool {
+    address.starts_with("https://web.whatsapp.com")
+}
 const TIPS: [&str; 4] = [
     "Downloaded pictures appear below, ready to import into your workspace.",
     "Use Auto Knife Portrait for a quick painterly start.",
@@ -48,14 +83,28 @@ struct Tab {
     title: Rc<RefCell<String>>,
     view: Option<WebView>,
     bounds: [i32; 4],
+    /// The person asked for the desktop page in this tab.
+    desktop: bool,
+    /// The mode the current view was made with.
+    mobile: bool,
+    chat_only: bool,
+    /// Zoom of WhatsApp Web; other pages stay at 100%.
+    zoom: f64,
+    /// When the zoom and "Chat only" were last given to the page.
+    sent: Option<std::time::Instant>,
+    /// An address the view must be remade for, in the other mode.
+    remake: Rc<RefCell<Option<String>>>,
 }
 
 impl Tab {
     fn new(address: &str) -> Self {
-        Self { address: address.to_owned(), title: Rc::default(), view: None, bounds: [0; 4] }
+        Self { address: address.to_owned(), title: Rc::default(), view: None, bounds: [0; 4], desktop: false, mobile: true, chat_only: false, zoom: 0.67, sent: None, remake: Rc::default() }
     }
 
     fn go(&mut self, address: String) {
+        if self.mobile && needs_desktop(&address) {
+            self.view = None;
+        }
         if let Some(view) = &self.view {
             let _ = view.load_url(&address);
         }
@@ -116,7 +165,7 @@ fn address_of(typed: &str) -> String {
 }
 
 /// A drawn back (0), forward (1) or refresh (2) button, so no font symbol is needed.
-fn nav(ui: &mut egui::Ui, kind: u8) -> bool {
+fn nav(ui: &mut egui::Ui, kind: u8, tip: &str) -> bool {
     let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
     let p = ui.painter();
     if response.hovered() {
@@ -124,7 +173,12 @@ fn nav(ui: &mut egui::Ui, kind: u8) -> bool {
     }
     let line = egui::Stroke::new(1.5, ui.visuals().text_color());
     let at = |x: f32, y: f32| rect.center() + egui::vec2(x, y);
-    if kind == 2 {
+    if kind == 3 || kind == 4 {
+        // A phone (3) or a screen (4): the mode the tab is in.
+        let (w, h) = if kind == 3 { (4.0, 7.0) } else { (7.0, 5.0) };
+        p.line(vec![at(-w, -h), at(w, -h), at(w, h), at(-w, h), at(-w, -h)], line);
+        p.line_segment([at(-2.0, h + 2.0), at(2.0, h + 2.0)], line);
+    } else if kind == 2 {
         let arc: Vec<_> = (1..=10).map(|i| i as f32 * 0.55).map(|a| at(6.0 * a.cos(), 6.0 * a.sin())).collect();
         p.add(egui::Shape::line(arc, line));
         p.line_segment([at(6.0, 0.0), at(6.0, -6.0)], line);
@@ -134,7 +188,7 @@ fn nav(ui: &mut egui::Ui, kind: u8) -> bool {
         p.line_segment([at(6.0 * d, 0.0), at(d, -5.0)], line);
         p.line_segment([at(6.0 * d, 0.0), at(d, 5.0)], line);
     }
-    response.clicked()
+    response.on_hover_text(tip).clicked()
 }
 
 /// Tabs and the address bar; returns the room left for the page.
@@ -160,11 +214,11 @@ pub(super) fn toolbar(ui: &mut egui::Ui) -> egui::Rect {
                     b.active = i;
                     b.editing = false;
                 }
-                if ui.small_button("×").clicked() {
+                if ui.add(egui::Button::new("×").frame(false)).on_hover_text("Close tab").clicked() {
                     close = Some(i);
                 }
             }
-            if ui.add_enabled(b.tabs.len() < TABS, egui::Button::new("+")).clicked() {
+            if ui.add_enabled(b.tabs.len() < TABS, egui::Button::new("+").frame(false)).on_hover_text("New tab").clicked() {
                 b.tabs.push(Tab::new(HOME));
                 b.active = b.tabs.len() - 1;
             }
@@ -186,14 +240,25 @@ pub(super) fn toolbar(ui: &mut egui::Ui) -> egui::Rect {
                     let _ = view.evaluate_script(s);
                 }
             };
-            if nav(ui, 0) {
+            if nav(ui, 0, "Back") {
                 script("history.back()");
             }
-            if nav(ui, 1) {
+            if nav(ui, 1, "Forward") {
                 script("history.forward()");
             }
-            if nav(ui, 2) {
+            if nav(ui, 2, "Reload") {
                 script("location.reload()");
+            }
+            let (kind, tip) = if tab.desktop { (4, "Desktop site. Click for mobile") } else { (3, "Mobile site. Click for desktop") };
+            if nav(ui, kind, tip) {
+                tab.desktop = !tab.desktop;
+                if let Some(view) = tab.view.take() {
+                    if let Ok(url) = view.url()
+                        && url.starts_with("http")
+                    {
+                        tab.address = url;
+                    }
+                }
             }
             if !b.editing {
                 b.typed = tab.view.as_ref().and_then(|v| v.url().ok()).unwrap_or_else(|| tab.address.clone());
@@ -208,6 +273,24 @@ pub(super) fn toolbar(ui: &mut egui::Ui) -> egui::Rect {
             }
             b.editing = field.has_focus();
         });
+        let here = tab.view.as_ref().and_then(|v| v.url().ok()).unwrap_or_else(|| tab.address.clone());
+        if needs_desktop(&here) {
+            ui.horizontal(|ui| {
+                if ui.selectable_label(tab.chat_only, "Chat only").on_hover_text("Hide the chat list. Click again to show it").clicked() {
+                    tab.chat_only = !tab.chat_only;
+                    tab.sent = None;
+                }
+                if ui.button("−").on_hover_text("Zoom out").clicked() {
+                    tab.zoom = (tab.zoom - 0.08).max(0.5);
+                    tab.sent = None;
+                }
+                ui.label(format!("{:.0}%", tab.zoom * 100.0));
+                if ui.button("+").on_hover_text("Zoom in").clicked() {
+                    tab.zoom = (tab.zoom + 0.08).min(1.0);
+                    tab.sent = None;
+                }
+            });
+        }
         if !b.error.is_empty() {
             ui.label(&b.error);
         }
@@ -252,11 +335,33 @@ pub(super) fn show(ui: &egui::Ui, frame: &eframe::Frame, area: egui::Rect, cover
         let context = b.context.get_or_insert_with(|| WebContext::new(folder));
         for (i, tab) in b.tabs.iter_mut().enumerate() {
             let visible = i == b.active && online && !covered;
+            // Remake the view when the page it is on needs the other mode.
+            let asked = tab.remake.borrow_mut().take();
+            let now = asked.or_else(|| tab.view.as_ref().and_then(|v| v.url().ok())).filter(|u| u.starts_with("http"));
+            let mobile = !tab.desktop && !needs_desktop(now.as_deref().unwrap_or(&tab.address));
+            if tab.view.is_some() && tab.mobile != mobile {
+                if let Some(url) = now {
+                    tab.address = url;
+                }
+                tab.view = None;
+            }
             if visible && tab.view.is_none() && b.error.is_empty() {
                 let title = tab.title.clone();
                 let wanted = WANTED.with(Rc::clone);
                 let builder = WebViewBuilder::new_with_web_context(context);
                 let builder = if tab.address == HOME { builder.with_html(START) } else { builder.with_url(&tab.address) };
+                let builder = if mobile { builder.with_user_agent(MOBILE_AGENT) } else { builder };
+                let remake = tab.remake.clone();
+                let repaint = ctx.clone();
+                let builder = builder.with_navigation_handler(move |url| {
+                    // Stop a phone visit to WhatsApp Web before it is turned away.
+                    let turn_away = mobile && needs_desktop(&url);
+                    if turn_away {
+                        *remake.borrow_mut() = Some(url);
+                        repaint.request_repaint();
+                    }
+                    !turn_away
+                });
                 let made = builder
                     .with_bounds(rect)
                     .with_document_title_changed_handler(move |t| *title.borrow_mut() = t)
@@ -266,7 +371,12 @@ pub(super) fn show(ui: &egui::Ui, frame: &eframe::Frame, area: egui::Rect, cover
                     })
                     .build_as_child(frame);
                 match made {
-                    Ok(view) => tab.view = Some(view),
+                    Ok(view) => {
+                        tab.view = Some(view);
+                        tab.mobile = mobile;
+                        tab.bounds = bounds;
+                        tab.sent = None;
+                    }
                     Err(e) => b.error = format!("The browser could not start: {e}"),
                 }
             }
@@ -275,6 +385,16 @@ pub(super) fn show(ui: &egui::Ui, frame: &eframe::Frame, area: egui::Rect, cover
                     tab.bounds = bounds;
                 }
                 let _ = view.set_visible(visible);
+                // Repeated each second, so it also takes hold after the page reloads.
+                if visible && tab.sent.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+                    let whatsapp = view.url().is_ok_and(|u| needs_desktop(&u));
+                    let _ = view.zoom(if whatsapp { tab.zoom } else { 1.0 });
+                    if whatsapp {
+                        let _ = view.evaluate_script(&format!("window.__luigiChatOnly={};{CHAT_ONLY}", tab.chat_only));
+                    }
+                    tab.sent = Some(std::time::Instant::now());
+                    ctx.request_repaint_after(Duration::from_secs(1));
+                }
                 // A click in the app takes the keyboard back from the page.
                 if ctx.input(|i| i.pointer.any_pressed()) {
                     let _ = view.focus_parent();

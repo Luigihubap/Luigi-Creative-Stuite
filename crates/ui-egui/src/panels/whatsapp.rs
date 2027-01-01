@@ -417,13 +417,7 @@ mod desktop {
             return area;
         }
         // Docked: in the column kept for it. Home keeps none, so the page is hidden there.
-        let kept = ctx.data_mut(|d| {
-            let id = egui::Id::new("luigi-browser-column");
-            let rect = d.get_temp::<egui::Rect>(id);
-            d.remove::<egui::Rect>(id);
-            rect
-        });
-        let Some(column) = kept else {
+        let Some(column) = ctx.data_mut(|d| d.remove_temp::<egui::Rect>(egui::Id::new("luigi-browser-column"))) else {
             super::web::hide();
             return area;
         };
@@ -460,7 +454,7 @@ mod desktop {
             hub.width = Some(column.right() - at.x);
             ctx.request_repaint();
         }
-        ui.scope_builder(egui::UiBuilder::new().max_rect(column.shrink(6.0)), |ui| {
+        ui.scope_builder(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(column.min + egui::vec2(6.0, 2.0), column.max - egui::vec2(6.0, 6.0))), |ui| {
             ui.set_clip_rect(column);
             browser(app, ui, frame, &mut hub);
         });
@@ -472,24 +466,63 @@ mod desktop {
         left
     }
 
+    /// A flat header icon: close (0), hide (1), float or dock (2), watermark (3).
+    #[cfg(windows)]
+    fn icon(ui: &mut egui::Ui, kind: u8, tip: &str) -> bool {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+        let p = ui.painter();
+        if response.hovered() || response.has_focus() {
+            p.rect_filled(rect, 4.0, egui::Color32::from_white_alpha(18));
+        }
+        let line = egui::Stroke::new(1.4, ui.visuals().text_color());
+        let at = |x: f32, y: f32| rect.center() + egui::vec2(x, y);
+        let seg = |a: (f32, f32), b: (f32, f32)| {
+            p.line_segment([at(a.0, a.1), at(b.0, b.1)], line);
+        };
+        match kind {
+            0 => {
+                seg((-5.0, -5.0), (5.0, 5.0));
+                seg((-5.0, 5.0), (5.0, -5.0));
+            }
+            1 => {
+                seg((-5.0, -5.0), (0.0, 0.0));
+                seg((0.0, 0.0), (-5.0, 5.0));
+                seg((4.0, -6.0), (4.0, 6.0));
+            }
+            2 => {
+                p.line(vec![at(-1.0, -4.0), at(-6.0, -4.0), at(-6.0, 6.0), at(4.0, 6.0), at(4.0, 1.0)], line);
+                seg((-1.0, 1.0), (6.0, -6.0));
+                seg((1.0, -6.0), (6.0, -6.0));
+                seg((6.0, -6.0), (6.0, -1.0));
+            }
+            _ => {
+                p.line(vec![at(0.0, -7.0), at(5.0, 2.0), at(3.0, 6.0), at(-3.0, 6.0), at(-5.0, 2.0), at(0.0, -7.0)], line);
+            }
+        }
+        response.on_hover_text(tip).clicked()
+    }
+
     /// The browser's contents, the same docked or floating.
     #[cfg(windows)]
     fn browser(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, frame: &eframe::Frame, hub: &mut Hub) {
         let ctx = ui.ctx().clone();
+        // One compact header row: the name, then the panel's icons.
         ui.horizontal(|ui| {
             ui.strong("Creative Search");
-        });
-        ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.small_button("Close").clicked() {
+                if icon(ui, 0, "Close") {
                     hub.web = false;
                 }
-                if !hub.float && ui.small_button("Hide").clicked() {
+                if !hub.float && icon(ui, 1, "Hide") {
                     hub.slim = true;
                     ctx.request_repaint();
                 }
-                if ui.small_button(if hub.float { "Dock right" } else { "Float" }).clicked() {
+                if icon(ui, 2, if hub.float { "Dock right" } else { "Float panel" }) {
                     hub.float = !hub.float;
+                }
+                if icon(ui, 3, "Watermark") {
+                    hub.open = !hub.open;
                 }
             });
         });
