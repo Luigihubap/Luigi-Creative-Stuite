@@ -164,6 +164,7 @@ impl LabsGraphicsApp {
         // Every frame that started its stage record closes it, whichever way `ui_body` returns.
         self.ui_body(ui);
         crate::panels::luigi_retouch::show(self, &ctx);
+        crate::panels::whatsapp::show(self, &ctx);
         // What an injected step changed is the target of the rest of its request: only a change
         // between passes withdraws queued input (`withdraw_stale_input`).
         #[cfg(not(target_arch = "wasm32"))]

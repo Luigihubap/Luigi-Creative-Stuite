@@ -143,6 +143,16 @@ fn refresh_luigi_layout(app: &mut LabsGraphicsApp) {
     }
     let shown = |id: &str| app.ui.docking.layout().contains(&id.to_owned());
     if shown("colorWheel") || shown("mixingPlate") || shown("studioTools") {
+        // A layout saved before the music player existed gets its tab beside the Color Wheel.
+        if shown("colorWheel") && !shown("musicPlayer") {
+            let docking = std::sync::Arc::make_mut(&mut app.ui.docking);
+            let permissions = |panel: &String| crate::panels::registry::permissions(panel);
+            let open = craft::behavior::dock::Action::open("musicPlayer".to_owned(), Some("colorWheel".to_owned()));
+            let back = craft::behavior::dock::Action::activate("colorWheel".to_owned());
+            if docking.apply(open, false, permissions).and_then(|_| docking.apply(back, false, permissions)).is_ok() {
+                crate::dock::persist(app);
+            }
+        }
         return;
     }
     let fresh = crate::panels::registry::preset("Luigi Art");

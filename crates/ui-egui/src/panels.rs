@@ -20,6 +20,8 @@ pub(crate) mod mixing_plate;
 pub(crate) mod background_studio;
 pub(crate) mod knife_portrait;
 pub(crate) mod luigi_retouch;
+pub(crate) mod music_player;
+pub(crate) mod whatsapp;
 pub(crate) mod painterly;
 pub(crate) mod skin_smudge;
 pub(crate) mod studio_tools;

@@ -136,6 +136,7 @@ pub(crate) fn panel(app: &LabsGraphicsApp, id: &str) -> u64 {
         "paragraph" => version(app, (type_defaults(app), text_target(app))),
         "glyphs" => version(app, (text_target(app), crate::type_tool::families_key())),
         "color" | "swatches" | "gradients" | "gradientEditor" => version(app, colours(app)),
+        "musicPlayer" => version(app, super::music_player::version()),
         "colorWheel" | "mixingPlate" | "studioTools" | "canvasProperties" => version(app, (studio_key(app), colours(app), brush(app))),
         _ => version(app, ()),
     }
