@@ -417,7 +417,13 @@ mod desktop {
             return area;
         }
         // Docked: in the column kept for it. Home keeps none, so the page is hidden there.
-        let Some(column) = ctx.data_mut(|d| d.remove_temp::<egui::Rect>(egui::Id::new("luigi-browser-column"))) else {
+        let column_id = egui::Id::new("luigi-browser-column");
+        let column = ctx.data_mut(|d| {
+            let column = d.get_temp::<egui::Rect>(column_id);
+            d.remove::<egui::Rect>(column_id);
+            column
+        });
+        let Some(column) = column else {
             super::web::hide();
             return area;
         };
