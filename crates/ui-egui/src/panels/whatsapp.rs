@@ -71,6 +71,10 @@ mod desktop {
         web: bool,
         /// Whether the browser floats instead of being docked at the right.
         float: bool,
+        /// Whether the docked browser is shrunk to a thin strip.
+        slim: bool,
+        /// The docked width in points; `None` until it is dragged.
+        width: Option<f32>,
         message: String,
         watch: bool,
         seen: HashSet<PathBuf>,
@@ -99,6 +103,8 @@ mod desktop {
                 open: false,
                 web: true,
                 float: false,
+                slim: false,
+                width: None,
                 message: String::new(),
                 watch: false,
                 seen: HashSet::new(),
@@ -393,7 +399,7 @@ mod desktop {
         }
         if hub.float {
             let mut open = true;
-            egui::Window::new("Luigi Browser")
+            egui::Window::new("Creative Search")
                 .id(egui::Id::new("luigi-browser"))
                 .open(&mut open)
                 .collapsible(false)
@@ -411,11 +417,49 @@ mod desktop {
             return area;
         }
         // Docked: in the column kept for it. Home keeps none, so the page is hidden there.
-        let Some(column) = ctx.data_mut(|d| d.remove_temp::<egui::Rect>(egui::Id::new("luigi-browser-column"))) else {
+        let kept = ctx.data_mut(|d| {
+            let id = egui::Id::new("luigi-browser-column");
+            let rect = d.get_temp::<egui::Rect>(id);
+            d.remove::<egui::Rect>(id);
+            rect
+        });
+        let Some(column) = kept else {
             super::web::hide();
             return area;
         };
         ui.painter().rect_filled(column, 0.0, ui.visuals().panel_fill);
+        if hub.slim {
+            super::web::hide();
+            let button = egui::Rect::from_min_size(column.min + egui::vec2(2.0, 6.0), egui::vec2(column.width() - 4.0, 44.0));
+            let open = ui.interact(button, egui::Id::new("creative-search-open"), egui::Sense::click()).on_hover_text("Open Creative Search");
+            if open.hovered() {
+                ui.painter().rect_filled(button, 4.0, egui::Color32::from_white_alpha(18));
+            }
+            let c = button.center();
+            let line = egui::Stroke::new(1.5, ui.visuals().text_color());
+            ui.painter().line_segment([c + egui::vec2(3.0, -6.0), c + egui::vec2(-3.0, 0.0)], line);
+            ui.painter().line_segment([c + egui::vec2(-3.0, 0.0), c + egui::vec2(3.0, 6.0)], line);
+            if open.clicked() {
+                hub.slim = false;
+                ctx.request_repaint();
+            }
+            let mut left = area;
+            left.max.x = column.left();
+            return left;
+        }
+        // Drag the left edge to widen or narrow it. The page starts 6 points in, so it never covers the edge.
+        let edge = egui::Rect::from_min_max(column.min, egui::pos2(column.left() + 6.0, column.bottom()));
+        let drag = ui.interact(edge, egui::Id::new("creative-search-edge"), egui::Sense::drag());
+        if drag.hovered() || drag.dragged() {
+            ctx.set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            ui.painter().rect_filled(edge, 0.0, egui::Color32::from_rgb(38, 132, 255));
+        }
+        if drag.dragged()
+            && let Some(at) = drag.interact_pointer_pos()
+        {
+            hub.width = Some(column.right() - at.x);
+            ctx.request_repaint();
+        }
         ui.scope_builder(egui::UiBuilder::new().max_rect(column.shrink(6.0)), |ui| {
             ui.set_clip_rect(column);
             browser(app, ui, frame, &mut hub);
@@ -433,16 +477,19 @@ mod desktop {
     fn browser(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, frame: &eframe::Frame, hub: &mut Hub) {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            ui.strong("Luigi Browser");
+            ui.strong("Creative Search");
+        });
+        ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Close").clicked() {
                     hub.web = false;
                 }
+                if !hub.float && ui.small_button("Hide").clicked() {
+                    hub.slim = true;
+                    ctx.request_repaint();
+                }
                 if ui.small_button(if hub.float { "Dock right" } else { "Float" }).clicked() {
                     hub.float = !hub.float;
-                }
-                if ui.small_button("Watermark").clicked() {
-                    hub.open = !hub.open;
                 }
             });
         });
@@ -520,7 +567,12 @@ mod desktop {
         let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
         let hub = lock.lock().unwrap_or_else(|e| e.into_inner());
         if cfg!(windows) && hub.web && !hub.float {
-            let width = (room.width() * 0.22).clamp(280.0, 380.0);
+            let width = if hub.slim {
+                28.0
+            } else {
+                let most = (room.width() * 0.45).clamp(240.0, 640.0);
+                hub.width.unwrap_or_else(|| (room.width() * 0.2).clamp(260.0, 360.0)).clamp(240.0, most)
+            };
             let mut column = room;
             column.min.x = column.max.x - width;
             room.max.x = column.min.x;
@@ -534,8 +586,9 @@ mod desktop {
         let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
         let mut hub = lock.lock().unwrap_or_else(|e| e.into_inner());
         if cfg!(windows) {
-            if ui.button("Show / hide Luigi Browser").clicked() {
+            if ui.button("Show / hide Creative Search").clicked() {
                 hub.web = !hub.web;
+                hub.slim = false;
                 ui.ctx().request_repaint();
             }
         }

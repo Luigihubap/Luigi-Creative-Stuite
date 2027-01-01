@@ -243,7 +243,11 @@ impl LabsGraphicsApp {
                 // The body runs every pass; the dock's columns and the document area replay while their versions hold.
                 canvas::document_area::each_pass(app, ui.ctx());
                 if home {
-                    canvas::document_area(app, ui);
+                    // The browser opens with the app, so Home keeps its column too.
+                    let room = crate::panels::whatsapp::reserve(ui);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                        canvas::document_area(app, ui);
+                    });
                 } else {
                     // Shift+Tab hides the panels and keeps the tools: the toolbar is a panel of the dock.
                     let panels_hidden = cx.shell().is_some_and(|shell| shell.panels_hidden());

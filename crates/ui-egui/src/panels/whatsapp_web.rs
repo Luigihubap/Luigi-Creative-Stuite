@@ -1,4 +1,4 @@
-//! The Luigi browser: up to five WebView2 tabs in a movable, resizable window (Windows). Pages are only shown;
+//! Creative Search: up to five WebView2 tabs in a movable, resizable window (Windows). Pages are only shown;
 //! the app does not read them. Sign-ins are kept in the app's settings folder.
 
 use std::cell::RefCell;
@@ -13,11 +13,28 @@ use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
 const HOME: &str = "about:home";
 const SEARCH: &str = "https://duckduckgo.com/?q=";
-const START: &str = r#"<!doctype html><meta charset="utf-8"><title>Luigi Browser</title>
-<body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;background:#1e1f22;color:#eee;font:15px Segoe UI,sans-serif">
-<h1 style="font-size:52px;margin:0 0 20px"><span style="color:#2684ff">L</span><span style="color:#ea4335">u</span><span style="color:#fbbc05">i</span><span style="color:#2684ff">g</span><span style="color:#34a853">i</span></h1>
-<form action="https://duckduckgo.com/"><input name="q" autofocus placeholder="Search with Luigi" style="width:80vw;max-width:420px;padding:12px 18px;border-radius:24px;border:1px solid #555;background:#2b2d31;color:#eee">
-<p><button style="padding:9px 20px;border:0;border-radius:6px;background:#2b2d31;color:#eee">Luigi Search</button></p></form>"#;
+const START: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Creative Search</title>
+<style>
+body{margin:0;min-height:100vh;box-sizing:border-box;padding:12px;display:flex;flex-direction:column;background:#1e1f22;color:#eee;font:13px Segoe UI,sans-serif;text-align:center}
+main{margin:auto 0;padding:16px 0}h1{font-size:22px;margin:0 0 18px}
+input{width:100%;box-sizing:border-box;padding:10px 12px;border-radius:6px;border:1px solid #4a4c52;background:#2b2d31;color:#eee}
+a{color:#eee;text-decoration:none}.row{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:18px}
+.row a{min-width:0;padding:10px 2px;border:1px solid #3c3e44;border-radius:8px;background:#2b2d31;overflow:hidden}.row a:hover,section a:hover{background:#383a40}
+i{display:block;width:40px;height:40px;margin:0 auto 8px;border-radius:12px;font:bold 20px/40px Segoe UI,sans-serif}
+small{display:block;color:#999;font-size:10px;margin-top:3px}
+section{border:1px solid #3c3e44;border-radius:8px;padding:10px;text-align:left}section div{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px;text-align:center}section a{padding:8px 2px;border-radius:6px}
+</style>
+<main><h1>&#128269; Creative Search</h1>
+<form action="https://duckduckgo.com/"><input name="q" autofocus placeholder="Search pictures, tutorials, resources..."></form>
+<div class="row">
+<a href="https://web.whatsapp.com/"><i style="background:#25d366">W</i>WhatsApp Web<small>web.whatsapp.com</small></a>
+<a href="https://www.pinterest.com/"><i style="background:#e60023">P</i>Pinterest<small>pinterest.com</small></a>
+<a href="https://www.magnific.com/"><i style="background:#3b5bdb">M</i>Magnific<small>magnific.com</small></a>
+</div></main>
+<section><b>Quick Tools</b><div>
+<a href="https://duckduckgo.com/?q=digital+painting+tutorials">Browse Tutorials</a>
+<a href="https://duckduckgo.com/?q=reference+photos+for+painting&iax=images&ia=images">Image Resources</a>
+</div></section>"#;
 const TABS: usize = 5;
 const TIPS: [&str; 4] = [
     "Downloaded pictures appear below, ready to import into your workspace.",
@@ -211,7 +228,7 @@ fn offline(ui: &egui::Ui, area: egui::Rect) {
         let galley = p.layout(s.to_owned(), egui::FontId::proportional(size), color, (area.width() - 32.0).max(80.0));
         p.galley(egui::pos2(area.center().x - galley.size().x / 2.0, c.y + y), galley, color);
     };
-    text(62.0, "Luigi Creative Studio", 19.0, ui.visuals().strong_text_color());
+    text(62.0, "Creative Search", 19.0, ui.visuals().strong_text_color());
     text(92.0, "You’re offline. Browsing returns by itself.", 13.0, ui.visuals().text_color());
     text(122.0, TIPS[(t / 6.0) as usize % TIPS.len()], 12.0, ui.visuals().weak_text_color());
     ui.ctx().request_repaint_after(Duration::from_millis(50));

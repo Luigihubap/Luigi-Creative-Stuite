@@ -181,7 +181,7 @@ pub(crate) static PANELS: &[PanelEntry] = &[
     PanelEntry { heights: Some(DockHeights::new(190.0).compact(120.0).fill(LEAST)), ..panel("colorWheel", || "Color Wheel".to_owned(), "palette", LEAST, super::color_wheel::panel) },
     PanelEntry { heights: Some(DockHeights::new(260.0).compact(120.0).fill(LEAST)), ..panel("musicPlayer", || "Luigi Music Player".to_owned(), "play", LEAST, super::music_player::panel) },
     panel("luigiRetouch", || "Luigi Retouching".to_owned(), "palette", LEAST, super::luigi_retouch::dock),
-    panel("luigiBrowser", || "Luigi Browser".to_owned(), "play", LEAST, super::whatsapp::dock),
+    panel("luigiBrowser", || "Creative Search".to_owned(), "play", LEAST, super::whatsapp::dock),
     PanelEntry { heights: Some(DockHeights::new(120.0).compact(90.0).fill(LEAST)), ..panel("mixingPlate", || "Mixing Plate".to_owned(), "palette", LEAST, super::mixing_plate::panel) },
     PanelEntry { heights: Some(DockHeights::new(240.0).compact(140.0).fill(LEAST)), ..panel("studioTools", || "Tools".to_owned(), "brush", LEAST, super::studio_tools::panel) },
     PanelEntry { heights: Some(PROPERTIES_HEIGHTS), ..panel("canvasProperties", || "Canvas Properties".to_owned(), "adjustments", LEAST, super::canvas_props::panel) },
