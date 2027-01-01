@@ -6,12 +6,22 @@
 pub(crate) fn show(_app: &mut crate::LabsGraphicsApp, _ctx: &egui::Context, _area: egui::Rect) {}
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) fn reserve(ui: &egui::Ui) -> egui::Rect {
+    ui.max_rect()
+}
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn dock(_app: &mut crate::LabsGraphicsApp, ui: &mut egui::Ui) {
+    ui.label("The browser is in the desktop app.");
+}
+
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn side_panel(_app: &mut crate::LabsGraphicsApp, ui: &mut egui::Ui, _frame: &eframe::Frame) -> egui::Rect {
     ui.ctx().content_rect()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::{show, side_panel};
+pub(crate) use desktop::{dock, reserve, show, side_panel};
 
 #[cfg(windows)]
 #[path = "whatsapp_web.rs"]
@@ -39,7 +49,6 @@ mod desktop {
         Place(PathBuf),
         Source(PathBuf),
         Logo(PathBuf),
-        Export(PathBuf),
     }
 
     #[derive(Clone, Copy, PartialEq)]
@@ -62,7 +71,6 @@ mod desktop {
         web: bool,
         /// Whether the browser floats instead of being docked at the right.
         float: bool,
-        phone: String,
         message: String,
         watch: bool,
         seen: HashSet<PathBuf>,
@@ -89,9 +97,8 @@ mod desktop {
             let (tx, rx) = channel();
             Self {
                 open: false,
-                web: false,
+                web: true,
                 float: false,
-                phone: String::new(),
                 message: String::new(),
                 watch: false,
                 seen: HashSet::new(),
@@ -147,17 +154,12 @@ mod desktop {
             if size > 0 && hub.sizes.insert(path.clone(), size) == Some(size) {
                 hub.seen.insert(path.clone());
                 hub.found.push(path);
-                hub.open = true;
             }
         }
     }
 
     fn run(app: &mut LabsGraphicsApp, ctx: &egui::Context, id: &str, params: Value) -> Result<(), String> {
         crate::menus::invoke(app, ctx, id, params).map(|_| ())
-    }
-
-    fn encoded(text: &str) -> String {
-        text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { char::from(b).to_string() } else { format!("%{b:02X}") }).collect()
     }
 
     fn link(target: &str) -> String {
@@ -278,16 +280,6 @@ mod desktop {
                     hub.logo = Some(p);
                     Ok(())
                 }
-                Picked::Export(p) => {
-                    let jpeg = p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg") || x.eq_ignore_ascii_case("jpeg"));
-                    let mut params = json!({"path": p.to_string_lossy(), "layers": false});
-                    if jpeg && let Some(map) = params.as_object_mut() {
-                        map.insert("quality".to_owned(), json!(12));
-                    }
-                    run(app, ctx, "file.saveACopy", params).map(|()| {
-                        hub.status = format!("Saved {}. In WhatsApp choose Attach, then Document.", p.display());
-                    })
-                }
             };
             if let Err(e) = result {
                 hub.status = e;
@@ -301,68 +293,7 @@ mod desktop {
 
     fn body(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, hub: &mut Hub) {
         let ctx = ui.ctx().clone();
-        egui::CollapsingHeader::new("Connect").default_open(true).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Open WhatsApp app").clicked() {
-                    hub.status = link("whatsapp:");
-                }
-                if ui.button("Open WhatsApp Web").clicked() {
-                    hub.status = link("https://web.whatsapp.com");
-                }
-            });
-            ui.label(egui::RichText::new("Link with the QR code there: on your phone, WhatsApp Business › Linked devices.").small().weak());
-            ui.add(egui::TextEdit::singleline(&mut hub.phone).hint_text("Customer number with country code, e.g. 233…"));
-            if ui.button("Open this chat").clicked() {
-                let digits: String = hub.phone.chars().filter(char::is_ascii_digit).collect();
-                hub.status = if digits.len() < 8 {
-                    "Type the full number with the country code.".to_owned()
-                } else {
-                    link(&format!("https://wa.me/{digits}?text={}", encoded(&hub.message)))
-                };
-            }
-        });
-        egui::CollapsingHeader::new("Bring in pictures").default_open(true).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                if ui.button("Open image…").clicked() {
-                    hub.pick(&ctx, || rfd::FileDialog::new().add_filter("Images", IMAGES).pick_file().map(Picked::Open));
-                }
-                if ui.button("Place on canvas…").clicked() {
-                    hub.pick(&ctx, || rfd::FileDialog::new().add_filter("Images", IMAGES).pick_file().map(Picked::Place));
-                }
-            });
-            ui.label(egui::RichText::new("You can also drag a picture onto the window.").small().weak());
-            if ui.checkbox(&mut hub.watch, "Watch my Downloads folder").changed() && hub.watch {
-                // Only pictures that arrive from now on.
-                hub.seen = downloads().into_iter().collect();
-                hub.sizes.clear();
-                hub.found.clear();
-            }
-            let mut done = None;
-            for (i, path) in hub.found.iter().enumerate() {
-                ui.group(|ui| {
-                    ui.label(format!("New: {}", file_name(path)));
-                    ui.horizontal(|ui| {
-                        if ui.button("Open").clicked() {
-                            done = Some((i, Some(Picked::Open(path.clone()))));
-                        }
-                        if ui.button("Place on canvas").clicked() {
-                            done = Some((i, Some(Picked::Place(path.clone()))));
-                        }
-                        if ui.button("Ignore").clicked() {
-                            done = Some((i, None));
-                        }
-                    });
-                });
-            }
-            if let Some((i, action)) = done {
-                hub.found.remove(i);
-                if let Some(action) = action {
-                    let _ = hub.tx.send(action);
-                    ctx.request_repaint();
-                }
-            }
-        });
-        egui::CollapsingHeader::new("Send preview").default_open(true).show(ui, |ui| {
+        ui.vertical(|ui| {
             ui.horizontal(|ui| {
                 ui.selectable_value(&mut hub.quality, Quality::Low, "Low quality");
                 ui.selectable_value(&mut hub.quality, Quality::High, "High quality");
@@ -411,7 +342,7 @@ mod desktop {
             });
             ui.label(hub.source.as_deref().map_or_else(|| "Preview of: this artwork".to_owned(), |p| format!("Preview of: {}", file_name(p))));
             ui.add(egui::TextEdit::multiline(&mut hub.message).hint_text("Message to the customer (optional)").desired_rows(2));
-            let text = egui::RichText::new("Make preview copy").strong().color(egui::Color32::WHITE);
+            let text = egui::RichText::new("Send as document to WhatsApp").strong().color(egui::Color32::WHITE);
             if ui.add(egui::Button::new(text).fill(GREEN)).clicked() {
                 hub.status = match preview(app, hub) {
                     Ok(path) => {
@@ -421,24 +352,12 @@ mod desktop {
                         if let Some(dir) = path.parent() {
                             let _ = open::that_detached(dir);
                         }
-                        format!("Preview saved as {}. Attach it in WhatsApp; your message is copied.", file_name(&path))
+                        let problem = link("whatsapp:");
+                        format!("Saved {}. In WhatsApp choose Attach, then Document. {problem}", file_name(&path))
                     }
                     Err(e) => e,
                 };
             }
-        });
-        egui::CollapsingHeader::new("Final artwork (no watermark)").default_open(true).show(ui, |ui| {
-            ui.add_enabled_ui(app.session.active().is_some(), |ui| {
-                ui.horizontal(|ui| {
-                    for (label, ext) in [("PNG…", "png"), ("JPEG…", "jpg"), ("PDF…", "pdf")] {
-                        if ui.button(label).clicked() {
-                            hub.pick(&ctx, move || {
-                                rfd::FileDialog::new().add_filter(ext, &[ext]).set_file_name(format!("artwork.{ext}")).save_file().map(Picked::Export)
-                            });
-                        }
-                    }
-                });
-            });
         });
         if !hub.status.is_empty() {
             ui.separator();
@@ -469,9 +388,12 @@ mod desktop {
             super::web::hide();
             return area;
         }
+        if !hub.watch {
+            start_watching(&mut hub);
+        }
         if hub.float {
             let mut open = true;
-            egui::Window::new("Browser")
+            egui::Window::new("Luigi Browser")
                 .id(egui::Id::new("luigi-browser"))
                 .open(&mut open)
                 .collapsible(false)
@@ -488,15 +410,21 @@ mod desktop {
             }
             return area;
         }
-        // Docked at the right edge: the workspace is laid out beside it, so it covers nothing.
-        let shown = egui::Panel::right("luigi-browser-dock").resizable(true).default_size(400.0).size_range(320.0..=900.0).show(ui, |ui| {
+        // Docked: in the column kept for it. Home keeps none, so the page is hidden there.
+        let Some(column) = ctx.data_mut(|d| d.remove_temp::<egui::Rect>(egui::Id::new("luigi-browser-column"))) else {
+            super::web::hide();
+            return area;
+        };
+        ui.painter().rect_filled(column, 0.0, ui.visuals().panel_fill);
+        ui.scope_builder(egui::UiBuilder::new().max_rect(column.shrink(6.0)), |ui| {
+            ui.set_clip_rect(column);
             browser(app, ui, frame, &mut hub);
         });
         if !hub.web {
             super::web::hide();
         }
         let mut left = area;
-        left.max.x = shown.response.rect.left();
+        left.max.x = column.left();
         left
     }
 
@@ -505,7 +433,7 @@ mod desktop {
     fn browser(app: &mut LabsGraphicsApp, ui: &mut egui::Ui, frame: &eframe::Frame, hub: &mut Hub) {
         let ctx = ui.ctx().clone();
         ui.horizontal(|ui| {
-            ui.strong("Browser");
+            ui.strong("Luigi Browser");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.small_button("Close").clicked() {
                     hub.web = false;
@@ -513,7 +441,7 @@ mod desktop {
                 if ui.small_button(if hub.float { "Dock right" } else { "Float" }).clicked() {
                     hub.float = !hub.float;
                 }
-                if ui.small_button("Send tools").clicked() {
+                if ui.small_button("Watermark").clicked() {
                     hub.open = !hub.open;
                 }
             });
@@ -586,6 +514,36 @@ mod desktop {
         }
     }
 
+    /// Keeps a column at the right edge of `ui` for the docked browser; returns the room left of it.
+    pub(crate) fn reserve(ui: &egui::Ui) -> egui::Rect {
+        let mut room = ui.max_rect();
+        let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
+        let hub = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if cfg!(windows) && hub.web && !hub.float {
+            let width = (room.width() * 0.22).clamp(280.0, 380.0);
+            let mut column = room;
+            column.min.x = column.max.x - width;
+            room.max.x = column.min.x;
+            ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new("luigi-browser-column"), column));
+        }
+        room
+    }
+
+    /// The tab in the right bar: shows or hides the browser.
+    pub(crate) fn dock(_app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
+        let lock = HUB.get_or_init(|| Mutex::new(Hub::new()));
+        let mut hub = lock.lock().unwrap_or_else(|e| e.into_inner());
+        if cfg!(windows) {
+            if ui.button("Show / hide Luigi Browser").clicked() {
+                hub.web = !hub.web;
+                ui.ctx().request_repaint();
+            }
+        }
+        if ui.button("Watermark preview").clicked() {
+            hub.open = !hub.open;
+        }
+    }
+
     #[cfg(not(windows))]
     pub(crate) fn side_panel(_app: &mut LabsGraphicsApp, ui: &mut egui::Ui, _frame: &eframe::Frame) -> egui::Rect {
         ui.ctx().content_rect()
@@ -600,28 +558,9 @@ mod desktop {
         }
         take_picked(app, ctx, &mut hub);
 
-        egui::Area::new(egui::Id::new("luigi-whatsapp-launcher"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 12.0, -2.0))
-            .show(ctx, |ui| {
-                let label = if hub.found.is_empty() { "Browser".to_owned() } else { format!("Browser ({} new)", hub.found.len()) };
-                let text = egui::RichText::new(label).strong().color(egui::Color32::WHITE);
-                if ui.add(egui::Button::new(text).fill(GREEN).corner_radius(10.0).min_size(egui::vec2(0.0, 22.0))).clicked() {
-                    if cfg!(windows) {
-                        hub.web = !hub.web;
-                        #[cfg(windows)]
-                        if hub.web {
-                            start_watching(&mut hub);
-                        }
-                        ui.ctx().request_repaint();
-                    } else {
-                        hub.open = !hub.open;
-                    }
-                }
-            });
-
         let mut open = hub.open;
         // A window: drag its title to move it, its edges to resize it, the arrow to collapse it.
-        egui::Window::new("Send tools")
+        egui::Window::new("Watermark")
             .id(egui::Id::new("luigi-send-tools"))
             .open(&mut open)
             .resizable(true)

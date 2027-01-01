@@ -11,13 +11,19 @@ use std::time::Duration;
 use wry::dpi::{PhysicalPosition, PhysicalSize};
 use wry::{NewWindowResponse, WebContext, WebView, WebViewBuilder};
 
-const HOME: &str = "https://www.google.com";
+const HOME: &str = "about:home";
+const SEARCH: &str = "https://duckduckgo.com/?q=";
+const START: &str = r#"<!doctype html><meta charset="utf-8"><title>Luigi Browser</title>
+<body style="margin:0;height:100vh;display:grid;place-content:center;text-align:center;background:#1e1f22;color:#eee;font:15px Segoe UI,sans-serif">
+<h1 style="font-size:52px;margin:0 0 20px"><span style="color:#2684ff">L</span><span style="color:#ea4335">u</span><span style="color:#fbbc05">i</span><span style="color:#2684ff">g</span><span style="color:#34a853">i</span></h1>
+<form action="https://duckduckgo.com/"><input name="q" autofocus placeholder="Search with Luigi" style="width:80vw;max-width:420px;padding:12px 18px;border-radius:24px;border:1px solid #555;background:#2b2d31;color:#eee">
+<p><button style="padding:9px 20px;border:0;border-radius:6px;background:#2b2d31;color:#eee">Luigi Search</button></p></form>"#;
 const TABS: usize = 5;
 const TIPS: [&str; 4] = [
     "Downloaded pictures appear below, ready to import into your workspace.",
     "Use Auto Knife Portrait for a quick painterly start.",
-    "Music keeps playing while you paint. Open it with the Music button.",
-    "Send tools makes watermarked preview copies for your customers.",
+    "Music keeps playing while you paint. Find it beside Color Wheel.",
+    "Import to Workspace brings a downloaded picture into your work.",
 ];
 
 struct Tab {
@@ -68,13 +74,13 @@ fn watch_network(ctx: &egui::Context) {
             loop {
                 if SHOWING.load(Ordering::Relaxed) {
                     let online = ["www.msftconnecttest.com:80", "www.google.com:443"].iter().any(|host| {
-                        host.to_socket_addrs().ok().and_then(|mut a| a.next()).is_some_and(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok())
+                        host.to_socket_addrs().ok().is_some_and(|mut all| all.any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(2)).is_ok()))
                     });
                     if ONLINE.swap(online, Ordering::Relaxed) != online {
                         ctx.request_repaint();
                     }
                 }
-                std::thread::sleep(Duration::from_secs(3));
+                std::thread::sleep(Duration::from_secs(1));
             }
         });
     });
@@ -88,7 +94,7 @@ fn address_of(typed: &str) -> String {
         format!("https://{t}")
     } else {
         let q: String = t.bytes().map(|b| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") }).collect();
-        format!("{HOME}/search?q={q}")
+        format!("{SEARCH}{q}")
     }
 }
 
@@ -174,6 +180,10 @@ pub(super) fn toolbar(ui: &mut egui::Ui) -> egui::Rect {
             }
             if !b.editing {
                 b.typed = tab.view.as_ref().and_then(|v| v.url().ok()).unwrap_or_else(|| tab.address.clone());
+                // The start page has no address to show.
+                if !b.typed.starts_with("http") {
+                    b.typed.clear();
+                }
             }
             let field = ui.add(egui::TextEdit::singleline(&mut b.typed).hint_text("Search or type an address").desired_width(ui.available_width()));
             if field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) && !b.typed.trim().is_empty() {
@@ -228,8 +238,9 @@ pub(super) fn show(ui: &egui::Ui, frame: &eframe::Frame, area: egui::Rect, cover
             if visible && tab.view.is_none() && b.error.is_empty() {
                 let title = tab.title.clone();
                 let wanted = WANTED.with(Rc::clone);
-                let made = WebViewBuilder::new_with_web_context(context)
-                    .with_url(&tab.address)
+                let builder = WebViewBuilder::new_with_web_context(context);
+                let builder = if tab.address == HOME { builder.with_html(START) } else { builder.with_url(&tab.address) };
+                let made = builder
                     .with_bounds(rect)
                     .with_document_title_changed_handler(move |t| *title.borrow_mut() = t)
                     .with_new_window_req_handler(move |url, _| {

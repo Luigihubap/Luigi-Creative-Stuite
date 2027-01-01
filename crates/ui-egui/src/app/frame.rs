@@ -162,10 +162,10 @@ impl LabsGraphicsApp {
         // A software adapter or CPU mode chosen at startup is every document's reason.
         crate::render_path::frame(self);
         // Every frame that started its stage record closes it, whichever way `ui_body` returns.
-        // The WhatsApp side panel takes its room first, so the workspace is laid out beside it.
-        let area = crate::panels::whatsapp::side_panel(self, ui, frame);
+        crate::panels::music_player::take_drops(&ctx);
         self.ui_body(ui);
-        crate::panels::luigi_retouch::show(self, &ctx);
+        // The browser draws in the column the body reserved for it, below the top bars.
+        let area = crate::panels::whatsapp::side_panel(self, ui, frame);
         crate::panels::whatsapp::show(self, &ctx, area);
         crate::panels::music_player::show(self, &ctx, area);
         // What an injected step changed is the target of the rest of its request: only a change
@@ -247,7 +247,11 @@ impl LabsGraphicsApp {
                 } else {
                     // Shift+Tab hides the panels and keeps the tools: the toolbar is a panel of the dock.
                     let panels_hidden = cx.shell().is_some_and(|shell| shell.panels_hidden());
-                    crate::panel_docking::show(app, ui, panels_hidden);
+                    // The panels are laid out in the room beside the browser, never under it.
+                    let room = crate::panels::whatsapp::reserve(ui);
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| {
+                        crate::panel_docking::show(app, ui, panels_hidden);
+                    });
                 }
                 notices::show(app, ui);
                 smart_svg_ui::host(app, &ui.ctx().clone());

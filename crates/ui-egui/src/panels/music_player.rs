@@ -16,10 +16,13 @@ pub(crate) fn version() -> u64 {
 }
 
 #[cfg(target_arch = "wasm32")]
+pub(crate) fn take_drops(_ctx: &egui::Context) {}
+
+#[cfg(target_arch = "wasm32")]
 pub(crate) fn show(_app: &mut LabsGraphicsApp, _ctx: &egui::Context, _area: egui::Rect) {}
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::{panel, show, version};
+pub(crate) use desktop::{panel, show, take_drops, version};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
@@ -82,7 +85,7 @@ mod desktop {
 
     /// Changes whenever the panel has something new to show.
     pub(crate) fn version() -> u64 {
-        VERSION.load(Ordering::Relaxed)
+        VERSION.load(Ordering::Relaxed).wrapping_mul(2) + u64::from(OPEN.load(Ordering::Relaxed))
     }
 
     fn sender() -> &'static Sender<Cmd> {
@@ -313,11 +316,21 @@ mod desktop {
         SMALL.store(false, Ordering::Relaxed);
     }
 
-    /// The docked tab only opens the player, which is a window of its own.
+    /// The player inside its tab; "Float" turns it into a window that can be moved.
     pub(crate) fn panel(_app: &mut LabsGraphicsApp, ui: &mut egui::Ui) {
-        if ui.button("♫ Open music player").clicked() {
-            open_player();
+        let _ = sender();
+        let floating = OPEN.load(Ordering::Relaxed);
+        if ui.small_button(if floating { "Dock here" } else { "Float" }).clicked() {
+            if floating {
+                OPEN.store(false, Ordering::Relaxed);
+            } else {
+                open_player();
+            }
             ui.ctx().request_repaint();
+        }
+        if !floating {
+            let s = state().clone();
+            egui::ScrollArea::vertical().show(ui, |ui| player(ui, &s, false, true));
         }
     }
 
@@ -428,7 +441,7 @@ mod desktop {
         (response.clicked() || response.drag_stopped()).then(|| response.interact_pointer_pos().map(|p| (p.x - rect.left()) / width)).flatten()
     }
 
-    fn player(ui: &mut egui::Ui, s: &State, small: bool) {
+    fn player(ui: &mut egui::Ui, s: &State, small: bool, docked: bool) {
         ui.set_width(WIDTH);
         ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
         let title = s.tracks.get(s.current).map_or_else(|| "No music yet".to_owned(), |p| name(p));
@@ -440,14 +453,12 @@ mod desktop {
                 if icon(ui, play, 20.0, false, "Play / Pause") {
                     send(Cmd::Toggle);
                 }
-            } else if icon(ui, Icon::List, 20.0, PLAYLIST.load(Ordering::Relaxed), "Playlist") {
-                PLAYLIST.fetch_xor(true, Ordering::Relaxed);
             }
             let (kind, tip) = if small { (Icon::Restore, "Show the whole player") } else { (Icon::Minimize, "Minimize") };
-            if icon(ui, kind, 20.0, false, tip) {
+            if !docked && icon(ui, kind, 20.0, false, tip) {
                 SMALL.store(!small, Ordering::Relaxed);
             }
-            if icon(ui, Icon::Close, 20.0, false, "Close (music keeps playing)") {
+            if !docked && icon(ui, Icon::Close, 20.0, false, "Close (music keeps playing)") {
                 OPEN.store(false, Ordering::Relaxed);
             }
         });
@@ -494,6 +505,11 @@ mod desktop {
                 send(Cmd::Repeat);
             }
         });
+        ui.vertical_centered(|ui| {
+            if icon(ui, Icon::List, 26.0, PLAYLIST.load(Ordering::Relaxed), "Playlist") {
+                PLAYLIST.fetch_xor(true, Ordering::Relaxed);
+            }
+        });
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Volume").small().weak());
             if let Some(volume) = bar(ui, WIDTH - 56.0, s.volume) {
@@ -506,10 +522,11 @@ mod desktop {
     }
 
     fn playlist(ui: &mut egui::Ui, s: &State) {
+        let drop = egui::Button::new("Drag and drop music here,\nor click to select music");
+        if ui.add_sized([ui.available_width(), 72.0], drop).clicked() {
+            pick(ui.ctx(), || rfd::FileDialog::new().add_filter("Audio", AUDIO).pick_files().map(Cmd::Add));
+        }
         ui.horizontal(|ui| {
-            if ui.button("Add music…").clicked() {
-                pick(ui.ctx(), || rfd::FileDialog::new().add_filter("Audio", AUDIO).pick_files().map(Cmd::Add));
-            }
             if ui.button("Open playlist…").clicked() {
                 pick(ui.ctx(), || rfd::FileDialog::new().add_filter("Playlist", &["m3u", "m3u8"]).pick_file().map(Cmd::Load));
             }
@@ -523,7 +540,7 @@ mod desktop {
         ui.separator();
         egui::ScrollArea::vertical().max_height(260.0).min_scrolled_height(260.0).auto_shrink([false, false]).show(ui, |ui| {
             if s.tracks.is_empty() {
-                ui.weak("Your playlist is empty.");
+                ui.weak("No music yet.");
             }
             for (i, track) in s.tracks.iter().enumerate() {
                 ui.horizontal(|ui| {
@@ -541,37 +558,45 @@ mod desktop {
         ui.vertical_centered(|ui| {
             if ui.add_sized([90.0, 26.0], egui::Button::new("OK")).clicked() {
                 PLAYLIST.store(false, Ordering::Relaxed);
+                // OK starts the music; a track already playing carries on.
+                if !s.playing && !s.tracks.is_empty() {
+                    send(Cmd::Play(s.current.min(s.tracks.len() - 1)));
+                }
             }
         });
     }
 
-    /// The floating player and its playlist, kept inside `area`.
-    pub(crate) fn show(_app: &mut LabsGraphicsApp, ctx: &egui::Context, area: egui::Rect) {
-        egui::Area::new(egui::Id::new("luigi-music-launcher"))
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(area.right() - ctx.content_rect().right() - 112.0, -2.0))
-            .show(ctx, |ui| {
-                let text = egui::RichText::new("♫ Music").strong().color(egui::Color32::WHITE);
-                if ui.add(egui::Button::new(text).fill(BLUE).corner_radius(10.0).min_size(egui::vec2(0.0, 22.0))).clicked() {
-                    if OPEN.load(Ordering::Relaxed) {
-                        OPEN.store(false, Ordering::Relaxed);
-                    } else {
-                        open_player();
-                    }
-                }
-            });
-        if !OPEN.load(Ordering::Relaxed) {
+    /// While the playlist is open, dropped music goes into it and not to the canvas.
+    pub(crate) fn take_drops(ctx: &egui::Context) {
+        if !PLAYLIST.load(Ordering::Relaxed) {
             return;
         }
-        let _ = sender();
+        let dropped = ctx.input_mut(|i| std::mem::take(&mut i.raw.dropped_files));
+        let music: Vec<PathBuf> = dropped
+            .iter()
+            .map(|file| file.path().to_path_buf())
+            .filter(|path| path.extension().and_then(|e| e.to_str()).is_some_and(|e| AUDIO.iter().any(|a| e.eq_ignore_ascii_case(a))))
+            .collect();
+        if !music.is_empty() {
+            send(Cmd::Add(music));
+            ctx.request_repaint_after(Duration::from_millis(300));
+        }
+    }
+
+    /// The floating player and its playlist, kept inside `area`.
+    pub(crate) fn show(_app: &mut LabsGraphicsApp, ctx: &egui::Context, area: egui::Rect) {
         let s = state().clone();
-        let small = SMALL.load(Ordering::Relaxed);
-        egui::Window::new("Luigi Music Player")
-            .id(egui::Id::new("luigi-music-player"))
-            .title_bar(false)
-            .resizable(false)
-            .default_pos(egui::pos2(area.right() - 300.0, area.bottom() - 300.0))
-            .constrain_to(area)
-            .show(ctx, |ui| player(ui, &s, small));
+        if OPEN.load(Ordering::Relaxed) {
+            let _ = sender();
+            let small = SMALL.load(Ordering::Relaxed);
+            egui::Window::new("Luigi Music Player")
+                .id(egui::Id::new("luigi-music-player"))
+                .title_bar(false)
+                .resizable(false)
+                .default_pos(egui::pos2(area.right() - 300.0, area.bottom() - 300.0))
+                .constrain_to(area)
+                .show(ctx, |ui| player(ui, &s, small, false));
+        }
         if PLAYLIST.load(Ordering::Relaxed) {
             let mut open = true;
             egui::Window::new("Playlist")

@@ -138,6 +138,27 @@ pub fn load(app: &mut LabsGraphicsApp) {
 /// arrangement under the Luigi Art name, is replaced by the built-in Luigi layout once. A layout that already
 /// shows any of the three left panels is the person's own and stays.
 fn refresh_luigi_layout(app: &mut LabsGraphicsApp) {
+    // Saved layouts from before these tabs get each one beside its neighbour.
+    let tabs = match app.workspaces.set.current.as_str() {
+        "pixelArt" => Some([("luigiRetouch", "layers"), ("luigiBrowser", "colorWheel")]),
+        "essentials" => Some([("luigiRetouch", "layers"), ("luigiBrowser", "color")]),
+        _ => None,
+    };
+    if let Some(tabs) = tabs {
+        for (id, beside) in tabs {
+            let layout = app.ui.docking.layout();
+            if layout.contains(&id.to_owned()) || !layout.contains(&beside.to_owned()) {
+                continue;
+            }
+            let docking = std::sync::Arc::make_mut(&mut app.ui.docking);
+            let permissions = |panel: &String| crate::panels::registry::permissions(panel);
+            let open = craft::behavior::dock::Action::open(id.to_owned(), Some(beside.to_owned()));
+            let back = craft::behavior::dock::Action::activate(beside.to_owned());
+            if docking.apply(open, false, permissions).and_then(|_| docking.apply(back, false, permissions)).is_ok() {
+                crate::dock::persist(app);
+            }
+        }
+    }
     if app.workspaces.set.current != "pixelArt" {
         return;
     }

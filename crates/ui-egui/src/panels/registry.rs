@@ -179,7 +179,9 @@ pub(crate) static PANELS: &[PanelEntry] = &[
     },
     panel("paths", || tl!("Paths").to_string(), "pen_tool", 110.0, crate::vector_ui::paths_panel),
     PanelEntry { heights: Some(DockHeights::new(190.0).compact(120.0).fill(LEAST)), ..panel("colorWheel", || "Color Wheel".to_owned(), "palette", LEAST, super::color_wheel::panel) },
-    PanelEntry { heights: Some(DockHeights::new(190.0).compact(120.0).fill(LEAST)), ..panel("musicPlayer", || "Luigi Music Player".to_owned(), "play", LEAST, super::music_player::panel) },
+    PanelEntry { heights: Some(DockHeights::new(260.0).compact(120.0).fill(LEAST)), ..panel("musicPlayer", || "Luigi Music Player".to_owned(), "play", LEAST, super::music_player::panel) },
+    panel("luigiRetouch", || "Luigi Retouching".to_owned(), "palette", LEAST, super::luigi_retouch::dock),
+    panel("luigiBrowser", || "Luigi Browser".to_owned(), "play", LEAST, super::whatsapp::dock),
     PanelEntry { heights: Some(DockHeights::new(120.0).compact(90.0).fill(LEAST)), ..panel("mixingPlate", || "Mixing Plate".to_owned(), "palette", LEAST, super::mixing_plate::panel) },
     PanelEntry { heights: Some(DockHeights::new(240.0).compact(140.0).fill(LEAST)), ..panel("studioTools", || "Tools".to_owned(), "brush", LEAST, super::studio_tools::panel) },
     PanelEntry { heights: Some(PROPERTIES_HEIGHTS), ..panel("canvasProperties", || "Canvas Properties".to_owned(), "adjustments", LEAST, super::canvas_props::panel) },
@@ -312,9 +314,9 @@ pub(crate) const LEGACY_GROUPS: &[(&str, &[&str])] = &[
     ("character", &["character", "paragraph"]),
     ("navigator", &["navigator", "histogram", "info"]),
     ("history", &["history", "actions", "layerComps"]),
-    ("layers", &["layers", "channels", "paths"]),
+    ("layers", &["layers", "luigiRetouch", "channels", "paths"]),
     ("brushes", &["brushes"]),
-    ("colorWheel", &["colorWheel", "musicPlayer"]),
+    ("colorWheel", &["colorWheel", "musicPlayer", "luigiBrowser"]),
     ("mixingPlate", &["mixingPlate"]),
     ("studioTools", &["studioTools"]),
     ("canvasProperties", &["canvasProperties"]),
@@ -407,8 +409,8 @@ fn luigi_layout() -> Layout<String> {
 /// The groups of the Graphics workspace's right dock, as tab groups of panels. The inner column (beside the canvas)
 /// holds Color & Swatches (tabs), Navigator and Properties & Adjustments (tabs); the outer column, at the window edge,
 /// holds Layers alone, so it has the whole height.
-static GRAPHICS_INNER: [&[&str]; 3] = [&["color", "swatches"], &["navigator"], &["properties", "adjustments"]];
-static GRAPHICS_OUTER: [&[&str]; 1] = [&["layers"]];
+static GRAPHICS_INNER: [&[&str]; 3] = [&["color", "swatches", "luigiBrowser"], &["navigator"], &["properties", "adjustments"]];
+static GRAPHICS_OUTER: [&[&str]; 1] = [&["layers", "luigiRetouch"]];
 
 /// The panels the Graphics workspace shows, besides the toolbar.
 fn graphics_shown() -> impl Iterator<Item = &'static str> {
