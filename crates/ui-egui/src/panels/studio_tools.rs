@@ -561,14 +561,15 @@ pub(super) fn skin_blend_settings(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) 
         // Size, strength, softness, brush marks.
         let q = &QUICK_BRUSHES[6];
         let (strength, bristles) = q.smudge.unwrap_or((45.0, 22.0));
-        let mut v = [q.size, strength, 30.0, bristles];
+        let mut v = [q.size, strength, 30.0, bristles, 65.0, 70.0, 55.0];
         if app.session.tools.current_preset.as_deref() == Some(q.preset) {
             let b = &app.session.tools.brush;
-            v = [b.size, app.ui.tool_options.strength, (1.0 - b.hardness) * 100.0, app.ui.tool_options.bristles];
+            let o = &app.ui.tool_options;
+            v = [b.size, o.strength, (1.0 - b.hardness) * 100.0, o.bristles, o.skin_blend_mix, o.skin_blend_detail, o.skin_blend_paint];
         }
         ui.data_mut(|d| d.insert_temp(id, v));
     }
-    let Some(mut v) = ui.data(|d| d.get_temp::<[f32; 4]>(id)) else { return };
+    let Some(mut v) = ui.data(|d| d.get_temp::<[f32; 7]>(id)) else { return };
     let (mut ok, mut cancel) = (false, false);
     let modal = egui::Modal::new(id).show(ui.ctx(), |ui| {
         ui.heading("Soft Skin Blend Settings");
@@ -576,6 +577,14 @@ pub(super) fn skin_blend_settings(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) 
         ui.add(egui::Slider::new(&mut v[1], 0.0..=100.0).suffix("%").text("Strength"));
         ui.add(egui::Slider::new(&mut v[2], 0.0..=100.0).suffix("%").text("Softness"));
         ui.add(egui::Slider::new(&mut v[3], 0.0..=100.0).suffix("%").text("Brush marks"));
+        ui.separator();
+        ui.label(egui::RichText::new("Painting").strong());
+        ui.add(egui::Slider::new(&mut v[4], 0.0..=100.0).suffix("%").text("Smoothness"))
+            .on_hover_text("How large and even the patches of paint are. Your picture's own colours are used. 0 gives the plain smudge.");
+        ui.add(egui::Slider::new(&mut v[5], 0.0..=100.0).suffix("%").text("Detail protection"))
+            .on_hover_text("Keeps eyelashes, catchlights, beads and other small features sharp.");
+        ui.add(egui::Slider::new(&mut v[6], 0.0..=100.0).suffix("%").text("Oil surface"))
+            .on_hover_text("Strands and ridges of paint that follow your stroke.");
         ui.separator();
         ui.horizontal(|ui| {
             ok = ui.button("OK").clicked();
@@ -587,7 +596,7 @@ pub(super) fn skin_blend_settings(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) 
         ui.data_mut(|d| d.insert_temp(id, v));
         return;
     }
-    ui.data_mut(|d| d.remove::<[f32; 4]>(id));
+    ui.data_mut(|d| d.remove::<[f32; 7]>(id));
     if ok {
         use_quick(app, ui, &QUICK_BRUSHES[6]);
         app.session.tools.brush.size = v[0];
@@ -595,6 +604,9 @@ pub(super) fn skin_blend_settings(app: &mut LabsGraphicsApp, ui: &mut egui::Ui) 
         app.session.tools.brush_changed();
         app.ui.tool_options.strength = v[1];
         app.ui.tool_options.bristles = v[3];
+        app.ui.tool_options.skin_blend_mix = v[4];
+        app.ui.tool_options.skin_blend_detail = v[5];
+        app.ui.tool_options.skin_blend_paint = v[6];
     }
 }
 

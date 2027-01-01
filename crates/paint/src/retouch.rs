@@ -448,6 +448,9 @@ pub struct Smudge {
     /// Centre of the last dab that moved the stroke, and the smoothed stroke direction (unit).
     last: Option<(f32, f32)>,
     dir: Option<(f32, f32)>,
+    /// The painting brush of the Soft Skin Blend preset: (smoothness, detail protection, oil
+    /// surface), each 0..1.
+    skin_blend: Option<(f32, f32, f32)>,
     /// Owner edition: the Impasto Mix mode (paint load, pigment mixing, textured tips). `None` = plain smudge.
     impasto: Option<crate::impasto::ImpastoState>,
     /// Stage 2: where the Impasto Mix stroke records paint thickness. `None` keeps Stage 1's look
@@ -519,6 +522,161 @@ fn lay_down(px: &mut [f32], carried: &[f32], alpha: Option<usize>, k: f32) {
     }
 }
 
+/// Smoothstep used by the painting brush.
+#[inline]
+fn skin_smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a).max(1e-6)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// Sample points of the four quarters of the paint tip: (along the stroke, across it), in radii.
+const PAINT_QUARTERS: [(f32, f32); 4] = [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)];
+const PAINT_STEPS: [f32; 4] = [0.0, 0.3, 0.62, 1.0];
+
+/// One dab's view of the picture for the Soft Skin Blend painting brush.
+struct PaintDab {
+    /// The pixels as they were before this dab, so painting has no scan-order bias.
+    src: Region,
+    alpha: Option<usize>,
+    /// [`PaintDab::fine_line`] of the pixels looked at so far (NaN = not yet).
+    lines: Vec<std::cell::Cell<f32>>,
+    dir: (f32, f32),
+    /// Half length along the stroke and half width across it of the patch that forms one touch of paint.
+    long: f32,
+    wide: f32,
+    lane_w: f32,
+    settings: (f32, f32, f32),
+}
+
+impl PaintDab {
+    /// How much the pixel belongs to a fine line (0..1): a chain, a lash, a hair, a parting. A line
+    /// differs the same way from the pixels on both of its sides; a patch edge or a soft shadow does
+    /// not. The contrast is judged against the brightness there, so dark hair counts too.
+    fn fine_line(&self, x: i32, y: i32) -> f32 {
+        let wr = self.src.rect;
+        let (x, y) = (x.clamp(wr.x0, wr.x1 - 1), y.clamp(wr.y0, wr.y1 - 1));
+        let cell = &self.lines[(y - wr.y0) as usize * self.src.width() + (x - wr.x0) as usize];
+        if !cell.get().is_nan() {
+            return cell.get();
+        }
+        let light = |x: i32, y: i32| {
+            let p = self.src.px(x.clamp(wr.x0, wr.x1 - 1), y.clamp(wr.y0, wr.y1 - 1));
+            p[0] * 0.30 + p[1] * 0.59 + p[2] * 0.11
+        };
+        let here = light(x, y);
+        let mut line = 0.0f32;
+        for reach in [4, 10] {
+            for (ox, oy) in [(1, 0), (0, 1), (1, 1), (1, -1)] {
+                // How far this spot stands out from both sides, looking across (ox, oy).
+                let stands = |x: i32, y: i32| {
+                    let at = light(x, y);
+                    let a = at - light(x + ox * reach, y + oy * reach);
+                    let b = at - light(x - ox * reach, y - oy * reach);
+                    if a * b > 0.0 { a.abs().min(b.abs()).copysign(a) } else { 0.0 }
+                };
+                let centre = stands(x, y);
+                if centre.abs() <= line {
+                    continue;
+                }
+                // A line goes on; a speck of camera grain or a pore does not.
+                let sign = 1.0f32.copysign(centre);
+                let onward = [-2, 2].map(|t| (stands(x - oy * t, y + ox * t) * sign).max(0.0));
+                line = line.max(centre.abs().min(onward[0].max(onward[1])));
+            }
+        }
+        let found = skin_smoothstep(0.12, 0.22, line / (0.12 + here));
+        cell.set(found);
+        found
+    }
+
+    /// The paint colour at (x, y), premultiplied like the carried colour (the working copy is straight), and how strongly it should
+    /// be protected (0..1). The patch around the pixel is split into four quarters and the calmest
+    /// quarters win, so colours gather into soft patches of paint while edges stay edges. The patch
+    /// is long along the stroke, which pulls the paint in the direction the brush moves.
+    fn paint(&self, x: i32, y: i32, out: &mut [f32]) -> f32 {
+        let (_, detail, surface) = self.settings;
+        let n = out.len();
+        let here = self.src.px(x, y);
+        out.copy_from_slice(&here[..n]);
+        let pa = self.alpha.map_or(1.0, |a| here[a]);
+        premultiply(out, self.alpha);
+        if pa <= 0.01 {
+            return 1.0;
+        }
+        let (dx, dy) = self.dir;
+        let wr = self.src.rect;
+        let across = x as f32 * -dy + y as f32 * dx;
+        let along = x as f32 * dx + y as f32 * dy;
+        // Each bristle lane reaches for colour a little to one side, which leaves visible strands.
+        let lane = across / self.lane_w + (soft_noise(along / (self.lane_w * 7.0)) - 0.5);
+        let shift = (soft_noise(lane) - 0.5) * surface * self.wide * 0.6;
+        let (bx, by) = (x as f32 - dy * shift, y as f32 + dx * shift);
+
+        let (mut sum, mut total) = ([0.0f32; 3], 0.0f32);
+        for (su, sv) in PAINT_QUARTERS {
+            let (mut mean, mut square, mut count) = ([0.0f32; 3], 0.0f32, 0.0f32);
+            for a in PAINT_STEPS {
+                for c in PAINT_STEPS {
+                    // Round tip: leave out the far corners.
+                    if a * a + c * c > 1.45 {
+                        continue;
+                    }
+                    let (u, v) = (su * a * self.long, sv * c * self.wide);
+                    let sx = ((bx + u * dx - v * dy).round() as i32).clamp(wr.x0, wr.x1 - 1);
+                    let sy = ((by + u * dy + v * dx).round() as i32).clamp(wr.y0, wr.y1 - 1);
+                    let p = self.src.px(sx, sy);
+                    let sa = self.alpha.map_or(1.0, |a| p[a]);
+                    if sa <= 0.02 {
+                        continue;
+                    }
+                    for k in 0..3 {
+                        let value = p[k];
+                        mean[k] += value * sa;
+                        square += value * value * sa;
+                    }
+                    count += sa;
+                }
+            }
+            if count <= 0.0 {
+                continue;
+            }
+            let mut variance = square / count;
+            for m in &mut mean {
+                *m /= count;
+                variance -= *m * *m;
+            }
+            // Calm quarters count far more than busy ones.
+            let w = 1.0 / (0.004 + variance.max(0.0)).powi(2);
+            for k in 0..3 {
+                sum[k] += mean[k] * w;
+            }
+            total += w;
+        }
+        if total <= 0.0 {
+            return 1.0;
+        }
+        let straight = |k: usize| here[k];
+        let colour = sum.map(|v| v / total);
+        // A pixel far from the paint around it is a feature: an eyelash, a catchlight, a bead.
+        let difference = (0..3).map(|k| (straight(k) - colour[k]).abs()).fold(0.0f32, f32::max);
+        let strength = 0.4 + 0.6 * detail;
+        // A line is guarded together with its soft rim, or repeated strokes would eat into it.
+        let mut line = 0.0f32;
+        for (ox, oy) in [(0, 0), (-2, 0), (2, 0), (0, -2), (0, 2)] {
+            line = line.max(self.fine_line(x + ox, y + oy));
+        }
+        let protect = (skin_smoothstep(0.07, 0.24, difference) * strength).max(line * (detail * 1.5).min(1.0));
+        // Thin ridges of paint, lighter and darker, following the stroke.
+        let ridge = (soft_noise(lane * 1.4 + 31.0) - 0.5) * 0.2 * surface * (1.0 - protect);
+        for k in 0..3 {
+            let v = (colour[k] * (1.0 + ridge)).clamp(0.0, 1.0);
+            let v = v + (straight(k) - v) * protect;
+            out[k] = if self.alpha.is_some() { v * pa } else { v };
+        }
+        protect
+    }
+}
+
 impl Smudge {
     /// Radius of the carried-colour buffer, including pixels outside a pressure-sized dab.
     /// Both the first pickup and every subsequent pickup need this entire neighbourhood.
@@ -539,6 +697,7 @@ impl Smudge {
             tooth_x: Vec::new(),
             last: None,
             dir: None,
+            skin_blend: None,
             impasto: None,
             heights: None,
         }
@@ -560,6 +719,13 @@ impl Smudge {
     /// nothing unless the Impasto Mix mode is installed ([`Self::with_impasto`]).
     pub fn with_paint_height(mut self, store: std::sync::Arc<std::sync::Mutex<crate::impasto::HeightStroke>>) -> Self {
         self.heights = self.impasto.is_some().then_some(store);
+        self
+    }
+
+    /// Turn the smudge into the Soft Skin Blend painting brush: the picture's own colours gather
+    /// into soft patches of paint that follow the stroke. No fixed colour palette.
+    pub fn with_skin_blend(mut self, mix: f32, detail: f32, paint: f32) -> Self {
+        self.skin_blend = Some((mix.clamp(0.0, 1.0), detail.clamp(0.0, 1.0), paint.clamp(0.0, 1.0)));
         self
     }
 
@@ -810,6 +976,18 @@ impl Smudge {
             self.tooth_x.extend((x0..x1).map(|x| soft_noise(x as f32 / 2.6)));
         }
         let alpha = self.alpha.filter(|a| *a < n);
+        // The painting brush needs the picture as it is before this dab. Its touch of paint grows
+        // with the brush and the Smoothness setting.
+        let painter = self.skin_blend.filter(|s| s.0 > 0.0 && (3..=16).contains(&n) && alpha.is_none_or(|a| a >= 3)).map(|settings| {
+            let tip = fp.dab.radius.max(1.0);
+            let wide = (tip * (0.03 + 0.09 * settings.0)).clamp(1.5, 14.0);
+            let long = wide * 1.7;
+            let pad = (long + wide * 2.0).ceil() as i32 + 1;
+            let area = Rect::new((x0 - pad).max(wr.x0), (y0 - pad).max(wr.y0), (x1 + pad).min(wr.x1), (y1 + pad).min(wr.y1));
+            let src = work.crop(area);
+            let lines = vec![std::cell::Cell::new(f32::NAN); src.width() * src.height()];
+            PaintDab { src, lines, alpha, dir: self.dir.unwrap_or((1.0, 0.0)), long, wide, lane_w: (tip / 6.0).clamp(2.5, 11.0), settings }
+        }).filter(|_| x0 < x1 && y0 < y1);
         let blend = (self.mode != BlendMode::Normal && (3..=16).contains(&n) && alpha.is_none_or(|a| a >= 3)).then_some(self.mode);
         let mut cell: Option<((i32, i32), &mut Vec<f32>)> = None;
         let carry = self.carry.get_or_insert_with(|| {
@@ -856,15 +1034,32 @@ impl Smudge {
                     let canvas = canvas_tooth_with_noise(self.tooth_x[(x - x0) as usize], y_tooth, x, y);
                     cov *= 1.0 - tooth * (1.0 - canvas);
                 }
-                let k = cov * self.strength;
+                let mut k = cov * self.strength;
                 let (qx, qy) = (x - cx + r, y - cy + r);
                 if k <= 0.0 || qx < 0 || qy < 0 || qx >= side as i32 || qy >= side as i32 {
                     continue;
                 }
                 let q = (qy as usize * side + qx as usize) * n;
+                let mut painted = [0.0f32; 16];
+                let carried = match &painter {
+                    Some(p) => {
+                        let protect = p.paint(x, y, &mut painted[..n]);
+                        // Wet paint dragged from behind the brush, less of it over features.
+                        // Only paint of a similar colour is dragged, so features are never smeared.
+                        let held = &carry[q..q + n];
+                        let apart = painted[..3].iter().zip(held).map(|(a, b)| (a - b).abs()).fold(0.0f32, f32::max);
+                        let drag = self.strength * 0.7 * (1.0 - protect) * (1.0 - skin_smoothstep(0.04, 0.18, apart));
+                        for (out, held) in painted[..n].iter_mut().zip(held) {
+                            *out += (*held - *out) * drag;
+                        }
+                        k = cov * (0.2 + 0.45 * p.settings.0) * (1.0 - 0.6 * protect);
+                        &painted[..n]
+                    }
+                    None => &carry[q..q + n],
+                };
                 let px = work.px_mut(x, y);
                 let Some(mode) = blend else {
-                    lay_down(px, &carry[q..q + n], alpha, k);
+                    lay_down(px, carried, alpha, k);
                     continue;
                 };
                 let key = (x.div_euclid(ORIGIN_CELL), y.div_euclid(ORIGIN_CELL));
@@ -881,7 +1076,7 @@ impl Smudge {
                 let mut buf = [0.0f32; 16];
                 let smudged = &mut buf[..n];
                 smudged.copy_from_slice(px);
-                lay_down(smudged, &carry[q..q + n], alpha, self.strength);
+                lay_down(smudged, carried, alpha, if painter.is_some() { 0.35 + 0.6 * self.strength } else { self.strength });
                 // A transparent pixel has no colour to blend with: there the smudged colour stays.
                 let out = labsgraphics_color::blend::blend_rgb(mode, backdrop, [smudged[0], smudged[1], smudged[2]]);
                 for c in 0..3 {
@@ -1052,6 +1247,53 @@ mod tests {
         assert!(seen.windows(2).all(|w| w[1] == w[0] + 1));
         assert!(s.pixel(20, 10)[0] > 0.1, "dabs accumulate");
         assert_eq!(s.pixel(40, 10)[0], 0.0, "outside the selection untouched");
+    }
+
+    /// A horizontal painting stroke over `base`.
+    fn painted(base: impl Fn(i32, i32) -> [f32; 4], detail: f32) -> Surface {
+        let fmt = PixelFormat::RGBA32F;
+        let mut s = Surface::new(fmt);
+        for y in 0..64 {
+            for x in 0..96 {
+                s.fill_rect(Rect::new(x, y, x + 1, y + 1), &base(x, y));
+            }
+        }
+        let st = stroke(&[(20.0, 32.0), (76.0, 32.0)], 32.0, 0.6);
+        let mut sm = Smudge::new(0.6, None, 32.0).with_alpha(alpha_index(&fmt)).with_skin_blend(0.8, detail, 0.0);
+        apply_dab_stroke(&mut s, &st, None, false, Smudge::sampling_radius(32.0), |w, fp| sm.dab(w, fp)).unwrap();
+        s
+    }
+
+    #[test]
+    fn painting_brush_gathers_grain_into_even_paint() {
+        let grain = |x: i32, y: i32| {
+            let g = (lane_noise(x * 131 + y * 7919) - 0.5) * 0.12;
+            [0.35 + g, 0.22 + g, 0.16 + g, 1.0]
+        };
+        let s = painted(grain, 0.7);
+        let spread = |v: &[f32]| v.iter().fold((1.0f32, 0.0f32), |(a, b), &v| (a.min(v), b.max(v)));
+        let before: Vec<f32> = (30..60).map(|x| grain(x, 32)[0]).collect();
+        let after: Vec<f32> = (30..60).map(|x| s.rgba(x, 32)[0]).collect();
+        let (a, b) = (spread(&before), spread(&after));
+        assert!(b.1 - b.0 < (a.1 - a.0) * 0.5, "{a:?} {b:?}");
+        assert!(after.iter().all(|v| (v - 0.35).abs() < 0.04), "colour kept: {after:?}");
+    }
+
+    #[test]
+    fn painting_brush_keeps_a_hard_edge_and_alpha() {
+        let edge = |_, y: i32| if y < 32 { [0.6, 0.35, 0.25, 0.5] } else { [0.05, 0.04, 0.04, 0.5] };
+        // The stroke runs along the boundary, so neither side may bleed into the other.
+        let s = painted(edge, 1.0);
+        let (above, below) = (s.rgba(48, 29), s.rgba(48, 35));
+        assert!(above[0] > 0.52 && below[0] < 0.13, "{above:?} {below:?}");
+        assert!((above[3] - 0.5).abs() < 1e-3 && (below[3] - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn painting_brush_keeps_a_thin_chain() {
+        let chain = |_, y: i32| if (31..34).contains(&y) { [0.85, 0.65, 0.3, 1.0] } else { [0.4, 0.22, 0.15, 1.0] };
+        let s = painted(chain, 0.7);
+        assert!(s.rgba(48, 32)[0] > 0.7, "{:?}", s.rgba(48, 32));
     }
 
     #[test]

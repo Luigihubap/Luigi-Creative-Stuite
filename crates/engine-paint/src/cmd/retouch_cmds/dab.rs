@@ -246,7 +246,7 @@ pub(super) enum DabTool {
     Tone { burn: bool, range: ToneRange, exposure: f32, protect: bool, single: bool },
     Sponge { saturate: bool, vibrance: bool },
     Focus { sharpen: bool, strength: f32, protect: bool, sigma: f32 },
-    Smudge { strength: f32, finger: Option<[f32; 4]>, max_size: f32, mode: BlendMode, bristles: f32, impasto: Option<(labsgraphics_paint::impasto::ImpastoParams, [f32; 3])>, thickness: Option<f32> },
+    Smudge { strength: f32, finger: Option<[f32; 4]>, max_size: f32, mode: BlendMode, bristles: f32, skin_blend: Option<(f32, f32, f32)>, impasto: Option<(labsgraphics_paint::impasto::ImpastoParams, [f32; 3])>, thickness: Option<f32> },
 }
 
 /// `paint.smudge`'s `mode` (#12959): the options bar's seven Painting Modes, Normal when absent.
@@ -337,9 +337,22 @@ impl DabTool {
                 let finger = flag(p, "fingerPainting", false).then_some(s.tools.foreground);
                 let strength = num(p, "strength", 50.0).clamp(1.0, 100.0) / 100.0;
                 let mut bristles = num(p, "bristles", 0.0).clamp(0.0, 100.0) / 100.0;
+                // Skin-aware mixing is opt-in at the command boundary and is sent only by the
+                // existing Soft Skin Blend preset. Other smudge presets remain byte-for-byte on
+                // their established path.
+                let skin_blend = flag(p, "skinBlend", false).then(|| (
+                    num(p, "skinBlendMix", 65.0).clamp(0.0, 100.0) / 100.0,
+                    num(p, "skinBlendDetail", 70.0).clamp(0.0, 100.0) / 100.0,
+                    num(p, "skinBlendPaint", 55.0).clamp(0.0, 100.0) / 100.0,
+                ));
                 // A mouse Skin Blend keeps a little more brush grain; pen strokes are left as set.
                 if stroke.brush.mouse_bristles > 0.0 && stroke.points.iter().all(|q| !q.pressure_present) {
                     bristles = bristles.max(0.35);
+                }
+                // The existing bristle-lane renderer supplies the subtle oil-paint grain for
+                // Skin Blend; the setting augments, rather than replaces, the Brush Marks value.
+                if let Some((_, _, paint)) = skin_blend {
+                    bristles = (bristles + paint * 0.2).clamp(0.0, 1.0);
                 }
                 // Owner edition: the Impasto Mix mode (`impasto`: knife|bristle|dryBristle|softBlend). The seed
                 // comes from the stroke's first point, so a live preview and its commit paint the same marks.
@@ -366,7 +379,7 @@ impl DabTool {
                 // beside the colour; on a mask or channel it keeps Stage 1's look.
                 let on_pixels = p.get("target").is_none_or(|t| t.as_str() == Some("pixels"));
                 let thickness = (impasto.is_some() && on_pixels).then(|| num(p, "paintThickness", 60.0).clamp(0.0, 100.0) / 100.0);
-                (Self::Smudge { strength, finger, max_size: stroke.brush.size, mode: smudge_mode(p, cmd)?, bristles, impasto, thickness }, "Smudge Tool")
+                (Self::Smudge { strength, finger, max_size: stroke.brush.size, mode: smudge_mode(p, cmd)?, bristles, skin_blend, impasto, thickness }, "Smudge Tool")
             }
             o => return Err(bad(o, "not a sequential-dab tool")),
         })
@@ -470,13 +483,18 @@ impl DabTool {
                     });
                 })
             }
-            Self::Smudge { strength, finger, max_size, mode, bristles, impasto, thickness: _ } => {
+            Self::Smudge { strength, finger, max_size, mode, bristles, skin_blend, impasto, thickness: _ } => {
                 let finger_px = finger.map(|fg| labsgraphics_raster::from_rgba(&fmt, fg));
                 // The Mode was measured in 8-bit RGB (#12959); other colour modes and depths smudge as Normal.
                 let measured = fmt.mode == labsgraphics_color::ColorMode::Rgb && fmt.sample == labsgraphics_color::SampleType::U8;
                 let mode = if measured { mode } else { BlendMode::Normal };
                 // Premultiplied mixing: transparent pixels carry no colour, so no dark fringes.
                 let mut sm = Smudge::new(strength, finger_px, max_size).with_alpha(alpha_index(&fmt)).with_mode(mode).with_bristles(bristles);
+                // The adaptive pigment mixer works on RGB colour channels only. CMYK, Gray,
+                // indexed and other native channel layouts keep the established smudge path.
+                if let (Some((mix, detail, paint)), true) = (skin_blend, fmt.mode == labsgraphics_color::ColorMode::Rgb && fmt.channels() >= 3) {
+                    sm = sm.with_skin_blend(mix, detail, paint);
+                }
                 // Impasto Mix paints RGB documents only; other colour modes keep the plain smudge.
                 if let (Some((params, fg)), true) = (impasto, fmt.mode == labsgraphics_color::ColorMode::Rgb) {
                     sm = sm.with_impasto(params, fg);

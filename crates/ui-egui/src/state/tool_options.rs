@@ -135,6 +135,12 @@ pub struct ToolOptions {
     pub finger_painting: bool,
     /// Smudge bristles %, 0..100: streaky, bristle-like drag along the stroke (0 = soft blur).
     pub bristles: f32,
+    /// Soft Skin Blend: smoothness of the painting brush (%). Used only by the Skin Blend preset.
+    pub skin_blend_mix: f32,
+    /// Soft Skin Blend: preserve local facial detail and edges (%).
+    pub skin_blend_detail: f32,
+    /// Soft Skin Blend: painterly pigment/texture character (%).
+    pub skin_blend_paint: f32,
     /// Smudge › Impasto Mix (owner edition): off | knife | bristle | dryBristle | softBlend.
     pub impasto_mode: String,
     /// Impasto Mix: Color Load, Texture Intensity and Color Variation, all %; Direction follows the stroke or is fixed.
@@ -538,6 +544,9 @@ impl Default for ToolOptions {
             protect_detail: true,
             finger_painting: false,
             bristles: 40.0,
+            skin_blend_mix: 65.0,
+            skin_blend_detail: 70.0,
+            skin_blend_paint: 55.0,
             impasto_mode: "off".into(),
             impasto_load: 55.0,
             impasto_texture: 80.0,
